@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import CaseEvidencePanel from './CaseEvidencePanel.vue'
 import CaseAuditTimeline from './CaseAuditTimeline.vue'
 import CaseQueue from './CaseQueue.vue'
@@ -13,6 +13,8 @@ const states = {
   CLOSED: { label: '已关闭' },
 }
 
+const queue = ref(null)
+const detailHeading = ref(null)
 const token = ref('')
 const title = ref('')
 const queueRevision = ref(0)
@@ -29,6 +31,11 @@ function resetSelection() {
   selected.value = null
   requiresRefresh.value = false
   notice.value = null
+}
+
+async function focusDetails() {
+  await nextTick()
+  detailHeading.value?.focus()
 }
 
 function displayCase(record) {
@@ -70,16 +77,18 @@ function submitNewCase() {
     displayCase(await createCase(credential, title.value.trim()))
     queueRevision.value++
     title.value = ''
+    await focusDetails()
     notice.value = { text: '工单已创建。' }
   })
 }
 
-function loadCase(id) {
+function loadCase(id, moveFocus = false) {
   const targetId = id.trim()
   if (!targetId) return
   return run('loadCase', async (credential) => {
     if (selected.value?.id !== targetId) resetSelection()
     displayCase(await readCase(credential, targetId))
+    if (moveFocus) await focusDetails()
   })
 }
 
@@ -121,9 +130,9 @@ function advanceCase() {
 
     <div class="workspace-grid">
       <div class="actions">
-        <CaseQueue v-if="credential" class="panel" :key="staffCredential ? 'staff' : credential"
+        <CaseQueue v-if="credential" ref="queue" class="panel" :key="staffCredential ? 'staff' : credential"
           :credential="credential" :states="states" :selected-id="selected?.id" :revision="queueRevision"
-          :disabled="pending" @select="loadCase" />
+          :disabled="pending" @select="loadCase($event, true)" />
         <form class="panel" @submit.prevent="submitNewCase">
           <h3>创建工单</h3>
           <label for="new-case-title">工单标题</label>
@@ -133,7 +142,10 @@ function advanceCase() {
       </div>
 
       <section class="panel detail" aria-labelledby="case-detail-title" :aria-busy="pending">
-        <h3 id="case-detail-title">工单详情</h3>
+        <div class="detail-heading">
+          <h3 id="case-detail-title" ref="detailHeading" tabindex="-1">工单详情</h3>
+          <button v-if="selected" type="button" @click="queue?.focusSelection()">返回队列</button>
+        </div>
         <template v-if="selected">
           <h4>{{ selected.title }}</h4>
           <ol aria-label="工单进度" class="steps">
@@ -200,6 +212,7 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.65rem 0.9rem;
 dt { color: #536278; }
 dd { margin: 0; overflow-wrap: anywhere; }
 .case-id { font: 0.875rem/1.6 ui-monospace, monospace; }
+.detail-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; }
 
 @media (max-width: 45rem) {

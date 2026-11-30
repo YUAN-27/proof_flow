@@ -11,6 +11,17 @@ const props = defineProps({
 })
 defineEmits(['select'])
 
+const queueRoot = ref(null)
+
+function focusSelection() {
+  const heading = queueRoot.value?.querySelector('#queue-title')
+  const selected = queueRoot.value?.querySelector('button[aria-current]')
+  const target = selected || heading
+  target?.focus()
+}
+
+defineExpose({ focusSelection })
+
 const pageSize = 25
 const text = ref('')
 const query = ref('')
@@ -26,6 +37,12 @@ function search() {
   offset.value = 0
   query.value = text.value.trim()
   refresh.value++
+}
+
+function clearFilters() {
+  text.value = ''
+  status.value = ''
+  search()
 }
 
 watch([() => props.credential, status, query, offset, () => props.revision, refresh], async (_, __, onCleanup) => {
@@ -55,9 +72,9 @@ watch([() => props.credential, status, query, offset, () => props.revision, refr
 </script>
 
 <template>
-  <section aria-labelledby="queue-title">
+  <section ref="queueRoot" aria-labelledby="queue-title">
     <div class="queue-heading">
-      <h3 id="queue-title">工单队列</h3>
+      <h3 id="queue-title" tabindex="-1">工单队列</h3>
       <button type="button" :disabled="pending" @click="refresh++">刷新</button>
     </div>
     <form class="filters" @submit.prevent="search">
@@ -74,7 +91,9 @@ watch([() => props.credential, status, query, offset, () => props.revision, refr
     </form>
     <p v-if="pending" role="status">正在加载工单…</p>
     <p v-else-if="error" role="alert">加载失败，请刷新重试。</p>
-    <p v-else-if="!items.length" role="status">没有符合条件的工单。</p>
+    <p v-else-if="!items.length" role="status">{{ query || status ? '没有符合条件的工单。' : '暂无工单。' }}
+      <button v-if="query || status" type="button" @click="clearFilters">查看全部工单</button>
+    </p>
     <ul v-else>
       <li v-for="item in items" :key="item.id">
         <button type="button" :disabled="disabled" :aria-current="selectedId === item.id ? 'true' : undefined"
