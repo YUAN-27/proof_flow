@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { downloadEvidence, listEvidence, uploadEvidence } from './caseApi.js'
 
 const props = defineProps({
@@ -12,21 +12,32 @@ const requests = new AbortController()
 const entries = ref(null)
 const file = ref(null)
 const fileInput = ref(null)
-const busy = ref(false)
+const operationName = ref('')
+const busy = computed(() => Boolean(operationName.value))
+const fileError = computed(() => {
+  const selected = file.value
+  if (!selected) return ''
+  if (!selected.size) return '文件为空，请重新选择。'
+  if (selected.size > maxFileBytes) return '单个文件不能超过 10 MiB。'
+  if (selected.type && !['application/pdf', 'image/png', 'image/jpeg'].includes(selected.type)) {
+    return '请选择 PDF、PNG 或 JPEG 文件。'
+  }
+  return ''
+})
 const notice = ref(null)
 
 const errors = {
   400: '文件为空或文件名无效。',
-  401: '凭据已失效，请重新填写联调凭据。',
+  401: '凭据已失效，请重新登录或检查联调凭据。',
   404: '工单或附件不存在，或当前服务尚未启用附件 API。',
   413: '单个文件不能超过 10 MiB。',
   415: '请选择 PDF、PNG 或 JPEG 文件。',
   503: '当前附件存储空间已满。',
 }
 
-async function run(operation) {
+async function run(name, operation) {
   if (busy.value) return
-  busy.value = true
+  operationName.value = name
   notice.value = null
   try {
     await operation(requests.signal)
@@ -36,12 +47,12 @@ async function run(operation) {
       if (error.status === 401) entries.value = null
     }
   } finally {
-    busy.value = false
+    operationName.value = ''
   }
 }
 
 function refresh() {
-  return run(async (signal) => {
+  return run('refresh', async (signal) => {
     const records = await listEvidence(props.credential, props.caseId, signal)
     if (!signal.aborted) entries.value = records
   })
@@ -54,22 +65,19 @@ function selectFile(event) {
 
 function upload() {
   if (busy.value || entries.value === null || !file.value) return
-  if (file.value.size < 1 || file.value.size > maxFileBytes) {
-    notice.value = { text: '请选择大于 0 字节且不超过 10 MiB 的文件。', error: true }
-    return
-  }
-  return run(async (signal) => {
+  if (fileError.value) return
+  return run('upload', async (signal) => {
     const created = await uploadEvidence(props.credential, props.caseId, file.value, signal)
     if (signal.aborted) return
     entries.value = [...entries.value, created]
     file.value = null
     fileInput.value.value = ''
-    notice.value = { text: '附件已上传。' }
+    notice.value = { text: `已上传 ${created.filename}。` }
   })
 }
 
 function download(entry) {
-  return run(async (signal) => {
+  return run('download', async (signal) => {
     const blob = await downloadEvidence(props.credential, props.caseId, entry.id, signal)
     if (signal.aborted) return
     const url = URL.createObjectURL(blob)
@@ -109,12 +117,17 @@ onUnmounted(() => requests.abort())
         ref="fileInput"
         type="file"
         accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
-        aria-describedby="case-evidence-help"
+        :aria-invalid="Boolean(fileError)" :aria-describedby="file ? 'case-evidence-help case-evidence-selection' : 'case-evidence-help'"
         :disabled="busy"
         @change="selectFile"
       >
       <p id="case-evidence-help" class="muted">PDF、PNG 或 JPEG，单个文件不超过 10 MiB。</p>
-      <button type="submit" :disabled="busy || !file">上传附件</button>
+      <p v-if="file" id="case-evidence-selection" :class="{ failure: fileError }" role="status">
+        {{ file.name }} · {{ sizeLabel(file.size) }} {{ fileError }}
+      </p>
+      <button type="submit" :disabled="busy || !file || Boolean(fileError)">
+        {{ operationName === 'upload' ? '正在上传…' : '上传附件' }}
+      </button>
     </form>
     <p v-if="entries === null && busy" class="muted" role="status">正在加载附件…</p>
     <p v-else-if="entries?.length === 0" class="muted">暂无附件。</p>
