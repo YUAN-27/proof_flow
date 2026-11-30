@@ -16,6 +16,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
 import java.sql.SQLException;
 
 @Configuration(proxyBeanMethods = false)
@@ -58,10 +59,10 @@ class StaffSecurityConfiguration {
             statement.execute("SELECT 1 FROM staff_accounts LIMIT 0");
         }
         return username -> {
-            if (!username.matches("[a-z0-9][a-z0-9._-]{0,63}")) {
+            if (!isValidStaffUsername(username)) {
                 throw new UsernameNotFoundException("Unknown staff account");
             }
-            try (var connection = dataSource.getConnection();
+            try (var connection = openStaffLookupConnection(dataSource);
                  var statement = connection.prepareStatement("""
                     SELECT username, password_hash, enabled, tenant_id, actor_id
                     FROM staff_accounts WHERE username = ?
@@ -78,5 +79,17 @@ class StaffSecurityConfiguration {
             }
             throw new UsernameNotFoundException("Unknown staff account");
         };
+    }
+
+    private static boolean isValidStaffUsername(String username) {
+        return username != null && username.matches("[a-z0-9][a-z0-9._-]{0,63}");
+    }
+
+    private static Connection openStaffLookupConnection(DataSource dataSource) {
+        try {
+            return dataSource.getConnection();
+        } catch (SQLException error) {
+            throw new InternalAuthenticationServiceException("Could not open database connection for staff account lookup", error);
+        }
     }
 }
