@@ -17,7 +17,8 @@ const token = ref('')
 const title = ref('')
 const queueRevision = ref(0)
 const selected = ref(null)
-const pending = ref(false)
+const action = ref('')
+const pending = computed(() => Boolean(action.value))
 const notice = ref(null)
 const requiresRefresh = ref(false)
 const credential = computed(() => props.staffCredential ?? token.value.trim())
@@ -35,9 +36,9 @@ function displayCase(record) {
   requiresRefresh.value = false
 }
 
-async function run(operation) {
+async function run(name, operation) {
   if (!ready.value) return
-  pending.value = true
+  action.value = name
   notice.value = null
   try {
     await operation(credential.value)
@@ -59,13 +60,13 @@ async function run(operation) {
     }
     notice.value = { text: message, error: true }
   } finally {
-    pending.value = false
+    action.value = ''
   }
 }
 
 function submitNewCase() {
   if (!title.value.trim()) return
-  return run(async (credential) => {
+  return run('submitNewCase', async (credential) => {
     displayCase(await createCase(credential, title.value.trim()))
     queueRevision.value++
     title.value = ''
@@ -76,7 +77,7 @@ function submitNewCase() {
 function loadCase(id) {
   const targetId = id.trim()
   if (!targetId) return
-  return run(async (credential) => {
+  return run('loadCase', async (credential) => {
     if (selected.value?.id !== targetId) resetSelection()
     displayCase(await readCase(credential, targetId))
   })
@@ -86,7 +87,7 @@ function advanceCase() {
   if (!selected.value || requiresRefresh.value || !state.value?.next) return
   const { id, version } = selected.value
   const next = state.value.next
-  return run(async (credential) => {
+  return run('advanceCase', async (credential) => {
     displayCase(await updateCaseStatus(credential, id, version, next))
     queueRevision.value++
     notice.value = { text: '状态已更新。' }
@@ -127,7 +128,7 @@ function advanceCase() {
           <h3>创建工单</h3>
           <label for="new-case-title">工单标题</label>
           <input id="new-case-title" v-model="title" type="text" required :disabled="pending">
-          <button class="primary" type="submit" :disabled="!ready || !title.trim()">创建工单</button>
+          <button class="primary" type="submit" :disabled="!ready || !title.trim()">{{ action === 'submitNewCase' ? '正在创建…' : '创建工单' }}</button>
         </form>
       </div>
 
@@ -147,13 +148,14 @@ function advanceCase() {
           </dl>
           <div class="detail-actions">
             <button v-if="state?.action" class="primary" type="button" :disabled="!ready || requiresRefresh" @click="advanceCase">
-              {{ state.action }}
+              {{ action === 'advanceCase' ? '正在更新…' : state.action }}
             </button>
             <button type="button" :disabled="!ready" @click="loadCase(selected.id)">刷新工单</button>
           </div>
           <CaseAuditTimeline :case-id="selected.id" :credential="credential" :states="states" :version="selected.version" />
           <CaseEvidencePanel :key="selected.id" :case-id="selected.id" :credential="credential" />
         </template>
+        <p v-else-if="action === 'loadCase'" class="muted" role="status">正在加载工单…</p>
         <p v-else class="muted">从队列选择一张工单，或创建新工单。</p>
       </section>
     </div>
