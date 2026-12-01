@@ -7,20 +7,19 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -33,6 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
     "proofflow.staff.enabled=true",
     "PROOFFLOW_CASES_TOKEN=" + CaseControllerTest.FIXTURE_TOKEN
 })
+@Import(StaffSessionTest.StaffAccounts.class)
 class StaffSessionTest {
     private static final String STAFF = "/api/v1/staff";
     private static final String CASES = "/api/v1/cases";
@@ -41,21 +41,30 @@ class StaffSessionTest {
     private static final ActorContext INTAKE = new ActorContext("tenant-a", "staff-intake");
     private static final ActorContext REVIEWER = new ActorContext("tenant-a", "staff-review");
 
-    @MockitoBean(name = "staffUserDetailsService")
-    private UserDetailsService users;
     @Autowired
     private MockMvc mvc;
     @Autowired
     private ObjectMapper json;
     @Autowired
     private CaseService cases;
+    @Autowired
+    private StaffAccountRepository accounts;
 
     @BeforeEach
     void registerAccounts() {
-        when(users.loadUserByUsername("intake")).thenAnswer(invocation -> new StaffAccount("intake", HASH, true, INTAKE));
-        when(users.loadUserByUsername("review")).thenAnswer(invocation -> new StaffAccount("review", HASH, true, REVIEWER));
-        when(users.loadUserByUsername("disabled")).thenAnswer(invocation -> new StaffAccount("disabled", HASH, false, REVIEWER));
-        when(users.loadUserByUsername("unknown")).thenThrow(new UsernameNotFoundException("Unknown staff account"));
+        var repository = (InMemoryStaffAccountRepository) accounts;
+        repository.clear();
+        repository.create(account("intake", true, INTAKE));
+        repository.create(account("review", true, REVIEWER));
+        repository.create(account("disabled", false, new ActorContext("tenant-a", "staff-disabled")));
+    }
+
+    @TestConfiguration
+    static class StaffAccounts {
+        @Bean
+        StaffAccountRepository staffAccountRepository() {
+            return new InMemoryStaffAccountRepository();
+        }
     }
 
     @Test
@@ -105,6 +114,10 @@ class StaffSessionTest {
         mvc.perform(post(STAFF + "/logout").session(staff.session()).header(staff.header(), staff.token()))
             .andExpect(status().isNoContent());
         assertThat(staff.session().isInvalid()).isTrue();
+    }
+
+    private static StaffAccountRepository.StaffAccountRecord account(String username, boolean enabled, ActorContext actor) {
+        return new StaffAccountRepository.StaffAccountRecord(username, HASH, enabled, 0, actor.tenantId(), actor.actorId());
     }
 
     private CsrfSession login(String username) throws Exception {

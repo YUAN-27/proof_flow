@@ -45,4 +45,9 @@ class MySqlCaseConfiguration {
         }
         return new MySqlCaseRepository(dataSource);
     }
+
+    @Bean
+    StaffAccountRepository staffAccountRepository(DataSource dataSource) {
+        return new MySqlStaffAccountRepository(dataSource);
+    }
 }

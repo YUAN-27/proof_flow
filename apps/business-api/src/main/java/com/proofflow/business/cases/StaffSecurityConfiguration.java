@@ -1,7 +1,6 @@
 package com.proofflow.business.cases;
 
 import com.proofflow.business.identity.ActorContext;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,10 +13,7 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-
-import javax.sql.DataSource;
-import java.sql.Connection;
-import java.sql.SQLException;
+import org.springframework.security.web.csrf.CsrfFilter;
 
 @Configuration(proxyBeanMethods = false)
 class StaffSecurityConfiguration {
@@ -35,7 +31,8 @@ class StaffSecurityConfiguration {
 
     @Bean
     @ConditionalOnProperty(name = "proofflow.staff.enabled", havingValue = "true")
-    SecurityFilterChain staffSecurity(HttpSecurity http, UserDetailsService staffUserDetailsService) throws Exception {
+    SecurityFilterChain staffSecurity(HttpSecurity http, UserDetailsService staffUserDetailsService,
+                                      StaffAccountRepository staffAccounts) throws Exception {
         var provider = new DaoAuthenticationProvider(staffUserDetailsService);
         provider.setPasswordEncoder(new BCryptPasswordEncoder());
         return http.authenticationManager(new ProviderManager(provider))
@@ -49,47 +46,34 @@ class StaffSecurityConfiguration {
                 .failureHandler((request, response, error) -> response.setStatus(401)))
             .logout(logout -> logout.logoutUrl(PATH + "/logout")
                 .logoutSuccessHandler((request, response, auth) -> response.setStatus(204)))
+            .addFilterBefore(new StaffSessionRevalidationFilter(staffAccounts), CsrfFilter.class)
             .build();
     }
 
     @Bean
     @ConditionalOnProperty(name = "proofflow.staff.enabled", havingValue = "true")
-    UserDetailsService staffUserDetailsService(@Qualifier("caseMySqlDataSource") DataSource dataSource) throws SQLException {
-        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
-            statement.execute("SELECT 1 FROM staff_accounts LIMIT 0");
-        }
+    UserDetailsService staffUserDetailsService(StaffAccountRepository accounts) {
+        accounts.verifyReady();
         return username -> {
             if (!isValidStaffUsername(username)) {
                 throw new UsernameNotFoundException("Unknown staff account");
             }
-            try (var connection = openStaffLookupConnection(dataSource);
-                 var statement = connection.prepareStatement("""
-                    SELECT username, password_hash, enabled, tenant_id, actor_id
-                    FROM staff_accounts WHERE username = ?
-                    """)) {
-                statement.setString(1, username);
-                try (var rows = statement.executeQuery()) {
-                    if (rows.next()) {
-                        return new StaffAccount(rows.getString("username"), rows.getString("password_hash"),
-                            rows.getBoolean("enabled"), new ActorContext(rows.getString("tenant_id"), rows.getString("actor_id")));
-                    }
-                }
-            } catch (SQLException error) {
-                throw new InternalAuthenticationServiceException("Staff account lookup failed", error);
-            }
-            throw new UsernameNotFoundException("Unknown staff account");
+            var account = findAccount(accounts, username);
+            return new StaffAccount(account.username(), account.passwordHash(), account.enabled(),
+                account.sessionEpoch(), new ActorContext(account.tenantId(), account.actorId()));
         };
+    }
+
+    private static StaffAccountRepository.StaffAccountRecord findAccount(StaffAccountRepository accounts,
+                                                                        String username) {
+        try {
+            return accounts.find(username).orElseThrow(() -> new UsernameNotFoundException("Unknown staff account"));
+        } catch (StaffAccountStoreException error) {
+            throw new InternalAuthenticationServiceException(error.getMessage(), error);
+        }
     }
 
     private static boolean isValidStaffUsername(String username) {
         return username != null && username.matches("[a-z0-9][a-z0-9._-]{0,63}");
-    }
-
-    private static Connection openStaffLookupConnection(DataSource dataSource) {
-        try {
-            return dataSource.getConnection();
-        } catch (SQLException error) {
-            throw new InternalAuthenticationServiceException("Could not open database connection for staff account lookup", error);
-        }
     }
 }
