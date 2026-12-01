@@ -4,14 +4,46 @@
 
 ## 客服会话 API
 
-客服模式需要先应用 `V003__staff_accounts.sql`，由管理员为每位客服创建账号，并在 Java 环境中设置 `PROOFFLOW_CASES_REPOSITORY=mysql` 和 `PROOFFLOW_STAFF_ENABLED=true`。管理员只保存 BCrypt 密码哈希，为每位客服配置独立且稳定的 `actor_id`。账号禁用会阻止后续登录。已建立的会话会在退出、Java 进程重启或闲置 30 分钟时失效。
+客服模式需要先应用 `V003__staff_accounts.sql` 和 `V004__staff_session_epoch.sql`，并在 Java 环境中设置 `PROOFFLOW_CASES_REPOSITORY=mysql`、`PROOFFLOW_STAFF_ENABLED=true` 和 `PROOFFLOW_STAFF_ADMIN_TOKEN`（至少 32 个 bearer-safe 字符）。服务端只保存 BCrypt 密码哈希，为每位客服配置独立且稳定的 `actor_id`。账号通过下面的[客服账号运维 API](#客服账号运维-api)开通。
 
 1. `GET /api/v1/staff/csrf` 返回 `headerName` 和 `token`。浏览器保存服务器的会话 cookie。
 2. `POST /api/v1/staff/login` 以表单编码提交 `username` 和 `password`，并带上 CSRF header。成功返回 `204`，凭据无效返回 `401`。
 3. 登录后重新获取 CSRF token。用 `GET /api/v1/staff/me` 获取租户和客服身份。带同一会话 cookie 请求工单与附件接口，写操作还需要 CSRF header。
 4. `POST /api/v1/staff/logout` 带 CSRF header 退出，返回 `204`。
 
+已建立的会话在下列情况下失效：退出、闲置 30 分钟、Java 进程重启，以及账号被禁用、密码被重置或会话被主动撤销。后三种在下一次请求就生效，`/api/v1/cases/**` 和 `/api/v1/staff/me` 返回 `401`，客服需要重新登录。禁用会同时推进 `session_epoch`，因此"禁用后重新启用"不会复活停用期间的旧会话。
+
 客服模式只接受会话身份，已有共享 Bearer token 在该模式下不可用。会话 cookie 仅经 HTTPS 传输。Vue 工作台根据服务端模式显示客服登录或联调凭据入口。切换测试站前，应开通并验收至少两个客服身份，并在公网入口对登录接口配置请求限速。
+
+## 客服账号运维 API
+
+管理接口只在 `PROOFFLOW_STAFF_ENABLED=true` 时注册，全部要求 `Authorization: Bearer $env:PROOFFLOW_STAFF_ADMIN_TOKEN`。不配置令牌时接口一律返回 `401`，避免误暴露。管理接口不使用客服会话，也不校验 CSRF，令牌应与客服凭据分开保存。
+
+| 方法 | 路径 | 说明 | 成功 |
+| --- | --- | --- | --- |
+| `POST` | `/api/v1/admin/staff` | 开通账号：`username`、`password`、`tenantId`、`actorId` | `201` + `Location` |
+| `GET` | `/api/v1/admin/staff` | 列出账号，包含 `enabled` 和 `sessionEpoch`，不含密码哈希 | `200` |
+| `PATCH` | `/api/v1/admin/staff/{username}` | `{"enabled": false}` 禁用，`true` 启用 | `200` |
+| `POST` | `/api/v1/admin/staff/{username}/password` | `{"password": "..."}` 重置密码并撤销该账号全部会话 | `204` |
+| `POST` | `/api/v1/admin/staff/{username}/sessions/revoke` | 撤销该账号全部会话 | `204` |
+
+`username` 需匹配 `[a-z0-9][a-z0-9._-]{0,63}`；密码为 12–72 个 UTF-8 字节（BCrypt 只使用前 72 字节，超出会被拒绝）；`tenantId`、`actorId` 去空白后非空且不超过 191 字符，二者组合唯一。错误码：字段非法 `400`，令牌缺失或错误 `401`，账号不存在 `404`，用户名或租户/身份组合重复 `409`，数据库不可用 `503`。
+
+```powershell
+$admin = @{ Authorization = "Bearer $env:PROOFFLOW_STAFF_ADMIN_TOKEN" }
+$base = 'https://dev.yuan27.top/api/v1/admin/staff'
+
+$newStaff = @{ username = 'intake'; password = '<新密码>'; tenantId = 'tenant-a'; actorId = 'staff-intake' } |
+    ConvertTo-Json -Compress
+Invoke-RestMethod -Uri $base -Method Post -Headers $admin -ContentType 'application/json' -Body $newStaff
+
+Invoke-RestMethod -Uri $base -Method Get -Headers $admin
+Invoke-RestMethod -Uri "$base/intake" -Method Patch -Headers $admin -ContentType 'application/json' -Body '{"enabled":false}'
+Invoke-RestMethod -Uri "$base/intake/password" -Method Post -Headers $admin -ContentType 'application/json' -Body '{"password":"<新密码>"}'
+Invoke-RestMethod -Uri "$base/intake/sessions/revoke" -Method Post -Headers $admin
+```
+
+已有数据库升级时，在数据库上执行 `infra/mysql/migrations/V004__staff_session_epoch.sql`。新数据卷由 MySQL 的 `docker-entrypoint-initdb.d` 自动应用 `V001`–`V004`。公网部署时可将 `/api/v1/admin/` 限制到可信来源，并为管理令牌设置独立的轮换周期。
 
 ## Vite 热更新联调
 
