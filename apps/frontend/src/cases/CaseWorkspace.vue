@@ -17,6 +17,9 @@ const queue = ref(null)
 const detailHeading = ref(null)
 const token = ref('')
 const title = ref('')
+const description = ref('')
+const maxDescriptionLength = 2000
+const descriptionTooLong = computed(() => Array.from(description.value).length > maxDescriptionLength)
 const queueRevision = ref(0)
 const selected = ref(null)
 const action = ref('')
@@ -63,7 +66,7 @@ async function run(name, operation) {
         ? '工单已有更新，请刷新工单后再操作。'
         : '当前状态无法执行此操作，请刷新工单。'
     } else if (error.status === 400) {
-      message = '输入无效，请检查工单标题或 ID。'
+      message = '输入无效，请检查工单标题、问题描述或 ID。'
     }
     notice.value = { text: message, error: true }
   } finally {
@@ -72,11 +75,12 @@ async function run(name, operation) {
 }
 
 function submitNewCase() {
-  if (!title.value.trim()) return
+  if (!title.value.trim() || descriptionTooLong.value) return
   return run('submitNewCase', async (credential) => {
-    displayCase(await createCase(credential, title.value.trim()))
+    displayCase(await createCase(credential, title.value.trim(), description.value || undefined))
     queueRevision.value++
     title.value = ''
+    description.value = ''
     await focusDetails()
     notice.value = { text: '工单已创建。' }
   })
@@ -137,7 +141,15 @@ function advanceCase() {
           <h3>创建工单</h3>
           <label for="new-case-title">工单标题</label>
           <input id="new-case-title" v-model="title" type="text" required :disabled="pending">
-          <button class="primary" type="submit" :disabled="!ready || !title.trim()">{{ action === 'submitNewCase' ? '正在创建…' : '创建工单' }}</button>
+          <label for="new-case-description">问题描述（选填）</label>
+          <textarea id="new-case-description" v-model="description" rows="4" :disabled="pending"
+            aria-describedby="case-description-limit" :aria-invalid="descriptionTooLong || undefined"></textarea>
+          <p id="case-description-limit" :class="descriptionTooLong ? 'field-error' : 'muted'" aria-live="polite">
+            {{ descriptionTooLong ? '问题描述超过上限，请缩短后提交。' : `最多 ${maxDescriptionLength} 字符。` }}
+          </p>
+          <button class="primary" type="submit" :disabled="!ready || !title.trim() || descriptionTooLong">
+            {{ action === 'submitNewCase' ? '正在创建…' : '创建工单' }}
+          </button>
         </form>
       </div>
 
@@ -148,6 +160,7 @@ function advanceCase() {
         </div>
         <template v-if="selected">
           <h4>{{ selected.title }}</h4>
+          <p v-if="selected.description" class="case-description">{{ selected.description }}</p>
           <ol aria-label="工单进度" class="steps">
             <li v-for="(item, key) in states" :key="key" :aria-current="selected.status === key ? 'step' : undefined">
               {{ item.label }}
@@ -199,7 +212,10 @@ form { display: grid; gap: 0.6rem; }
 form h3 { margin-bottom: 0.35rem; }
 form button { justify-self: start; margin-top: 0.35rem; }
 label { display: block; font-size: 0.875rem; font-weight: 600; }
-input { box-sizing: border-box; width: 100%; padding: 0.6rem 0.7rem; border: 1px solid #aab8c9; border-radius: 0.4rem; font: inherit; }
+input, textarea { box-sizing: border-box; width: 100%; padding: 0.6rem 0.7rem; border: 1px solid #aab8c9; border-radius: 0.4rem; font: inherit; }
+textarea { resize: vertical; }
+textarea:focus-visible { outline: 2px solid #315f9d; outline-offset: 2px; }
+.field-error { color: #852c23; }
 .primary { color: #fff; background: #174782; border-color: #174782; }
 .primary:not(:disabled):hover { background: #103764; }
 .notice { margin-bottom: 1rem; padding: 0.65rem 0.85rem; border-radius: 0.4rem; background: #e6f1e9; color: #234c34; }
@@ -212,6 +228,7 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.65rem 0.9rem;
 dt { color: #536278; }
 dd { margin: 0; overflow-wrap: anywhere; }
 .case-id { font: 0.875rem/1.6 ui-monospace, monospace; }
+.case-description { margin-top: 0.5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; }
 

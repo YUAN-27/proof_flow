@@ -28,15 +28,20 @@ public class CaseService {
     }
 
     public CaseSnapshot create(ActorContext actor, String title) {
+        return create(actor, title, null);
+    }
+
+    CaseSnapshot create(ActorContext actor, String title, String description) {
         Objects.requireNonNull(actor, "actor");
         if (title == null || title.isBlank()) {
             throw new IllegalArgumentException("title must not be blank");
         }
+        String normalizedDescription = description == null || description.isBlank() ? null : description.strip();
 
         CaseSnapshot created;
         AuditEntry entry;
         do {
-            created = new CaseSnapshot(UUID.randomUUID(), actor.tenantId(), title, Status.OPEN, 1);
+            created = new CaseSnapshot(UUID.randomUUID(), actor.tenantId(), title, Status.OPEN, 1, normalizedDescription);
             entry = auditEntry(actor, created, Operation.CREATED, null);
         } while (!repository.insert(created, entry));
         return created;
@@ -72,7 +77,7 @@ public class CaseService {
         }
 
         CaseSnapshot updated = new CaseSnapshot(
-            current.id(), current.tenantId(), current.title(), nextStatus, current.version() + 1
+            current.id(), current.tenantId(), current.title(), nextStatus, current.version() + 1, current.description()
         );
         AuditEntry entry = auditEntry(actor, updated, Operation.STATUS_UPDATED, current.status());
         if (!repository.updateIfVersionMatches(expectedVersion, updated, entry)) {
@@ -127,7 +132,11 @@ public class CaseService {
         }
     }
 
-    public record CaseSnapshot(UUID id, String tenantId, String title, Status status, long version) {}
+    public record CaseSnapshot(UUID id, String tenantId, String title, Status status, long version, String description) {
+        public CaseSnapshot(UUID id, String tenantId, String title, Status status, long version) {
+            this(id, tenantId, title, status, version, null);
+        }
+    }
 
     public record AuditEntry(
         String tenantId, String actorId, UUID caseId, Operation operation, Instant occurredAt,

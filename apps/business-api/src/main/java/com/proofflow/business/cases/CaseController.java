@@ -1,5 +1,6 @@
 package com.proofflow.business.cases;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.proofflow.business.cases.CaseService.CaseSnapshot;
 import com.proofflow.business.cases.CaseService.Status;
@@ -44,7 +45,13 @@ class CaseController {
         if (!title.isTextual() || title.textValue().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "title must be a nonblank string");
         }
-        CaseSnapshot created = cases.create(actor, title.textValue());
+        JsonNode descriptionNode = body.path("description");
+        String description = descriptionNode.textValue();
+        if (!descriptionNode.isNull() && !descriptionNode.isMissingNode()
+            && (description == null || description.codePointCount(0, description.length()) > 2000)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "description must be a string of at most 2000 characters");
+        }
+        CaseSnapshot created = cases.create(actor, title.textValue(), description);
         return ResponseEntity.created(URI.create(PATH + "/" + created.id())).body(CaseResponse.from(created));
     }
 
@@ -109,9 +116,11 @@ class CaseController {
         return problem;
     }
 
-    record CaseResponse(UUID id, String title, Status status, long version) {
+    record CaseResponse(UUID id, String title, Status status, long version,
+                        @JsonInclude(JsonInclude.Include.NON_NULL) String description) {
         static CaseResponse from(CaseSnapshot snapshot) {
-            return new CaseResponse(snapshot.id(), snapshot.title(), snapshot.status(), snapshot.version());
+            return new CaseResponse(snapshot.id(), snapshot.title(), snapshot.status(), snapshot.version(),
+                snapshot.description());
         }
     }
 
