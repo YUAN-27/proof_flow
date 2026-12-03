@@ -47,7 +47,7 @@ make up
 ```powershell
 $caseBase = 'http://127.0.0.1:8081/api/v1/cases'
 $caseHeaders = @{ Authorization = "Bearer $env:PROOFFLOW_CASES_TOKEN" }
-$createdCase = Invoke-RestMethod -Uri $caseBase -Method Post -Headers $caseHeaders -ContentType 'application/json' -Body '{"title":"Serial number missing"}'
+$createdCase = Invoke-RestMethod -Uri $caseBase -Method Post -Headers $caseHeaders -ContentType 'application/json' -Body '{"title":"Serial number missing","description":"The serial number label is unreadable."}'
 Invoke-RestMethod -Uri "$caseBase/$($createdCase.id)" -Headers $caseHeaders
 $caseUpdate = @{ expectedVersion = $createdCase.version; status = 'IN_REVIEW' } | ConvertTo-Json -Compress
 Invoke-RestMethod -Uri "$caseBase/$($createdCase.id)/status" -Method Patch -Headers $caseHeaders -ContentType 'application/json' -Body $caseUpdate
@@ -55,7 +55,9 @@ Invoke-RestMethod -Uri "$caseBase/$($createdCase.id)/status" -Method Patch -Head
 
 创建成功返回 `201` 和 `Location`，查询与更新成功返回 `200`。无效输入返回 `400`，跨租户和不存在的工单都返回 `404`。版本冲突或非法状态流转返回 `409`，响应的 `code` 分别为 `VERSION_CONFLICT` 或 `INVALID_STATUS_TRANSITION`。每次成功更新后使用响应中的新版本继续操作。
 
-工单和审计记录在进程重启后会清空。[OpenAPI 契约](../contracts/openapi/public.yaml)
+创建工单时可选填 `description`，最多 2,000 个 Unicode 字符，支持多行。省略、传 `null` 或填写空白时，响应省略该字段。更新状态会保留原描述。
+
+工单和审计记录在内存模式下会随进程重启清空。已有 MySQL 数据库需先应用 [V005 迁移](../infra/mysql/migrations/V005__case_description.sql)，再启动新版 Java 服务。旧工单的描述默认为空，新建 Compose 数据卷会自动执行迁移。[OpenAPI 契约](../contracts/openapi/public.yaml)
 
 ## 工单证据附件
 

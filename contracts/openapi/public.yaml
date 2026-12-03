@@ -78,6 +78,10 @@ paths:
                   minLength: 1
                   pattern: '.*\S.*'
                   description: Nonblank case title
+                description:
+                  type: [string, 'null']
+                  maxLength: 2000
+                  description: Optional problem description. Blank values are treated as absent.
       responses:
         '201':
           description: Case created
@@ -345,6 +349,10 @@ components:
           format: uuid
         title:
           type: string
+        description:
+          type: string
+          maxLength: 2000
+          description: Problem description, when supplied during creation.
         status:
           $ref: '#/components/schemas/CaseStatus'
         version:

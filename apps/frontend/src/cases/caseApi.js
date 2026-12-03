@@ -36,8 +36,8 @@ async function request(path, credential, { method = 'GET', body, signal, binary,
   return binary ? response.blob() : response.json()
 }
 
-export function createCase(token, title) {
-  return request('', token, { method: 'POST', body: { title } })
+export function createCase(token, title, description) {
+  return request('', token, { method: 'POST', body: { title, description } })
 }
 
 export function readCase(token, id) {
