@@ -61,6 +61,10 @@ Invoke-RestMethod -Uri "$caseBase/$($createdCase.id)/status" -Method Patch -Head
 
 开发环境可以通过工单 API 上传、列出和下载附件，沿用工单的 bearer 凭据。租户由服务端确定，跨租户访问返回 `404`。
 
+客服可在工作台中预览已上传的 PNG 和 JPEG，也可下载原始附件。PDF 通过下载查看。
+
+上传时工作台显示传输进度，并在服务端确认后将附件加入列表。若连接中断或超时，先刷新附件确认文件是否已保存，再决定是否重试。
+
 - `POST /api/v1/cases/{caseId}/evidence` 接收 `multipart/form-data` 的 `file` 字段。支持 PDF、PNG、JPEG 的文件签名，单文件限 10 MiB。成功返回 `201` 和下载地址。
 - `GET /api/v1/cases/{caseId}/evidence` 返回附件元数据。
 - `GET /api/v1/cases/{caseId}/evidence/{evidenceId}` 以附件形式下载原始文件。
