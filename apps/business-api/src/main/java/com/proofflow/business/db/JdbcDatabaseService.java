@@ -5,6 +5,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -92,7 +93,11 @@ final class JdbcDatabaseService implements CloseableDatabaseService {
     @Override
     public <T> T inTransaction(Function<TransactionOperations, T> work) {
         Objects.requireNonNull(work, "work");
-        return transactions.execute(status -> work.apply(new ScopedTransaction(status)));
+        try {
+            return transactions.execute(status -> work.apply(new ScopedTransaction(status)));
+        } catch (TransactionException error) {
+            throw new DatabaseAccessException("Transaction execution failed", error);
+        }
     }
 
     @Override

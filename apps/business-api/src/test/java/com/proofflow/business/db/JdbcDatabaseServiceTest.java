@@ -167,6 +167,25 @@ class JdbcDatabaseServiceTest {
     }
 
     @Test
+    void wrapsTransactionBeginAndNestedRollbackFailuresInDatabaseAccessException() throws SQLException {
+        DataSource brokenSource = mock(DataSource.class);
+        when(brokenSource.getConnection()).thenThrow(new SQLException("connect failed", "08001", 2003));
+        try (var brokenDb = new JdbcDatabaseService(brokenSource, false)) {
+            assertThatThrownBy(() -> brokenDb.inTransaction(tx -> true))
+                .isInstanceOf(DatabaseAccessException.class)
+                .hasCauseInstanceOf(SQLException.class);
+        }
+
+        assertThatThrownBy(() -> db.inTransaction(outer -> {
+            db.inTransaction(inner -> {
+                inner.markRollbackOnly();
+                return false;
+            });
+            return true;
+        })).isInstanceOf(DatabaseAccessException.class);
+    }
+
+    @Test
     void verifiesTableColumnsAndRejectsInvalidIdentifiers() {
         db.verifyTableColumns("sample_items", List.of("tenant_id", "item_id", "title", "created_at"));
         assertThatThrownBy(() -> db.verifyTableColumns("sample_items", List.of("missing_col")))
