@@ -8,18 +8,21 @@ const props = defineProps({
 })
 
 const maxFileBytes = 10 * 1024 * 1024
+const imageTypes = ['image/png', 'image/jpeg']
 const requests = new AbortController()
 const entries = ref(null)
+const preview = ref(null)
 const file = ref(null)
 const fileInput = ref(null)
 const operationName = ref('')
+const uploadProgress = ref(null)
 const busy = computed(() => Boolean(operationName.value))
 const fileError = computed(() => {
   const selected = file.value
   if (!selected) return ''
   if (!selected.size) return '文件为空，请重新选择。'
   if (selected.size > maxFileBytes) return '单个文件不能超过 10 MiB。'
-  if (selected.type && !['application/pdf', 'image/png', 'image/jpeg'].includes(selected.type)) {
+  if (selected.type && !['application/pdf', ...imageTypes].includes(selected.type)) {
     return '请选择 PDF、PNG 或 JPEG 文件。'
   }
   return ''
@@ -29,6 +32,7 @@ const notice = ref(null)
 const errors = {
   400: '文件为空或文件名无效。',
   401: '凭据已失效，请重新登录或检查联调凭据。',
+  403: '上传请求被拒绝，请刷新页面后再试。',
   404: '工单或附件不存在，或当前服务尚未启用附件 API。',
   413: '单个文件不能超过 10 MiB。',
   415: '请选择 PDF、PNG 或 JPEG 文件。',
@@ -43,8 +47,15 @@ async function run(name, operation) {
     await operation(requests.signal)
   } catch (error) {
     if (!requests.signal.aborted) {
-      notice.value = { text: errors[error.status] || '附件请求失败，请检查连接后重试。', error: true }
-      if (error.status === 401) entries.value = null
+      const uploadFallback = error.name === 'TimeoutError'
+        ? '等待上传结果超时，请先刷新附件确认是否已上传，再决定是否重试。'
+        : '未能确认上传结果，请先刷新附件确认是否已上传，再决定是否重试。'
+      const message = errors[error.status] || (name === 'upload' ? uploadFallback : '附件请求失败，请检查连接后重试。')
+      notice.value = { text: message, error: true }
+      if (error.status === 401) {
+        entries.value = null
+        closePreview()
+      }
     }
   } finally {
     operationName.value = ''
@@ -54,7 +65,9 @@ async function run(name, operation) {
 function refresh() {
   return run('refresh', async (signal) => {
     const records = await listEvidence(props.credential, props.caseId, signal)
-    if (!signal.aborted) entries.value = records
+    if (signal.aborted) return
+    entries.value = records
+    if (preview.value && !records.some((record) => record.id === preview.value.id)) closePreview()
   })
 }
 
@@ -66,13 +79,47 @@ function selectFile(event) {
 function upload() {
   if (busy.value || entries.value === null || !file.value) return
   if (fileError.value) return
+  uploadProgress.value = null
   return run('upload', async (signal) => {
-    const created = await uploadEvidence(props.credential, props.caseId, file.value, signal)
+    const created = await uploadEvidence(props.credential, props.caseId, file.value, signal, (percent) => {
+      uploadProgress.value = percent
+    })
     if (signal.aborted) return
     entries.value = [...entries.value, created]
     file.value = null
     fileInput.value.value = ''
     notice.value = { text: `已上传 ${created.filename}。` }
+  })
+}
+
+function closePreview() {
+  if (!preview.value) return
+  URL.revokeObjectURL(preview.value.url)
+  preview.value = null
+}
+
+function previewFailed() {
+  closePreview()
+  notice.value = { text: '无法显示图片，请尝试下载查看。', error: true }
+}
+
+function togglePreview(entry) {
+  if (!imageTypes.includes(entry.contentType)) return
+  if (preview.value?.id === entry.id) {
+    closePreview()
+    return
+  }
+  return run('preview', async (signal) => {
+    closePreview()
+    const blob = await downloadEvidence(props.credential, props.caseId, entry.id, signal)
+    if (signal.aborted) return
+    if (!blob.size || (blob.type !== 'application/octet-stream' && blob.type !== entry.contentType)) {
+      previewFailed()
+      return
+    }
+    // The download endpoint serves octet-stream. Use the image type detected by the server at upload.
+    const image = blob.slice(0, blob.size, entry.contentType)
+    preview.value = { id: entry.id, url: URL.createObjectURL(image) }
   })
 }
 
@@ -98,11 +145,14 @@ function sizeLabel(bytes) {
 }
 
 onMounted(refresh)
-onUnmounted(() => requests.abort())
+onUnmounted(() => {
+  requests.abort()
+  closePreview()
+})
 </script>
 
 <template>
-  <section class="attachments" aria-labelledby="case-evidence-title" :aria-busy="busy">
+  <section class="attachments" aria-labelledby="case-evidence-title">
     <div class="attachments-heading">
       <h4 id="case-evidence-title">证据附件</h4>
       <button type="button" :disabled="busy" @click="refresh">刷新附件</button>
@@ -110,6 +160,7 @@ onUnmounted(() => requests.abort())
     <p v-if="notice" :class="{ failure: notice.error }" :role="notice.error ? 'alert' : 'status'">
       {{ notice.text }}
     </p>
+    <p v-if="operationName === 'preview'" class="muted" role="status">正在加载图片…</p>
     <form v-if="entries !== null" class="upload-form" @submit.prevent="upload">
       <label for="case-evidence-file">选择证据文件</label>
       <input
@@ -125,6 +176,11 @@ onUnmounted(() => requests.abort())
       <p v-if="file" id="case-evidence-selection" :class="{ failure: fileError }" role="status">
         {{ file.name }} · {{ sizeLabel(file.size) }} {{ fileError }}
       </p>
+      <div v-if="operationName === 'upload'" class="upload-progress">
+        <progress v-if="uploadProgress !== 100" max="100" :value="uploadProgress ?? undefined" aria-label="附件上传进度" />
+        <span v-if="uploadProgress !== null && uploadProgress < 100" aria-hidden="true">{{ uploadProgress }}%</span>
+        <p class="muted" role="status">{{ uploadProgress === 100 ? '文件已发送，正在等待服务器确认…' : '正在传输文件…' }}</p>
+      </div>
       <button type="submit" :disabled="busy || !file || Boolean(fileError)">
         {{ operationName === 'upload' ? '正在上传…' : '上传附件' }}
       </button>
@@ -133,13 +189,24 @@ onUnmounted(() => requests.abort())
     <p v-else-if="entries?.length === 0" class="muted">暂无附件。</p>
     <ul v-else-if="entries?.length" class="attachment-list">
       <li v-for="entry in entries" :key="entry.id">
-        <div class="file-details">
-          <span>{{ entry.filename }}</span>
-          <small class="muted">{{ sizeLabel(entry.sizeBytes) }} · {{ entry.uploadedBy }}</small>
+        <div class="attachment-row">
+          <div class="file-details">
+            <span>{{ entry.filename }}</span>
+            <small class="muted">{{ sizeLabel(entry.sizeBytes) }} · {{ entry.uploadedBy }}</small>
+          </div>
+          <div class="attachment-actions">
+            <button v-if="imageTypes.includes(entry.contentType)" type="button" :aria-expanded="preview?.id === entry.id"
+              :aria-label="`${preview?.id === entry.id ? '关闭预览' : '预览'} ${entry.filename}`"
+              :disabled="busy" @click="togglePreview(entry)">
+              {{ preview?.id === entry.id ? '关闭预览' : '预览' }}
+            </button>
+            <button type="button" :aria-label="`下载 ${entry.filename}`" :disabled="busy" @click="download(entry)">
+              下载
+            </button>
+          </div>
         </div>
-        <button type="button" :aria-label="`下载 ${entry.filename}`" :disabled="busy" @click="download(entry)">
-          下载
-        </button>
+        <img v-if="preview?.id === entry.id" class="evidence-preview" :src="preview.url"
+          :alt="`证据图片：${entry.filename}`" @error="previewFailed">
       </li>
     </ul>
   </section>
@@ -147,17 +214,22 @@ onUnmounted(() => requests.abort())
 
 <style scoped>
 .attachments { display: grid; gap: 0.85rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid #dbe3ed; }
-.attachments-heading, .attachment-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.attachments-heading, .attachment-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.attachment-row { flex-wrap: wrap; }
+.attachment-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 h4, p { margin: 0; }
 h4 { font-size: 1rem; }
 .upload-form { display: grid; gap: 0.45rem; }
 .upload-form label { font-size: 0.875rem; font-weight: 600; }
 .upload-form input { min-width: 0; width: 100%; font: inherit; }
 .upload-form button { justify-self: start; }
+.upload-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem 0.6rem; }
+.upload-progress progress { width: min(100%, 15rem); }
+.upload-progress p { flex-basis: 100%; }
 .attachment-list { list-style: none; padding: 0; margin: 0; }
 .attachment-list li { padding: 0.65rem 0; border-bottom: 1px solid #dbe3ed; }
 .file-details { min-width: 0; display: grid; gap: 0.2rem; overflow-wrap: anywhere; }
-.attachment-list button { flex-shrink: 0; }
+.evidence-preview { display: block; max-width: 100%; max-height: 24rem; margin-top: 0.65rem; object-fit: contain; }
 .muted { color: #536278; font-size: 0.875rem; }
 .failure { color: #852c23; }
 </style>

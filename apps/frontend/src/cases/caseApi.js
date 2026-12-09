@@ -10,13 +10,17 @@ export class CaseApiError extends Error {
   }
 }
 
-async function request(path, credential, { method = 'GET', body, signal, binary, timeout = 5000 } = {}) {
-  const legacy = typeof credential === 'string'
-  const headers = legacy ? { Authorization: `Bearer ${credential}` } : {}
-  if (!legacy && method !== 'GET') {
+async function caseHeaders(credential, method, signal) {
+  if (typeof credential === 'string') return { Authorization: `Bearer ${credential}` }
+  if (method !== 'GET') {
     const csrf = await staffCsrf(signal)
-    headers[csrf.headerName] = csrf.token
+    return { [csrf.headerName]: csrf.token }
   }
+  return {}
+}
+
+async function request(path, credential, { method = 'GET', body, signal, binary, timeout = 5000 } = {}) {
+  const headers = await caseHeaders(credential, method, signal)
   if (body !== undefined && !(body instanceof FormData)) {
     headers['Content-Type'] = 'application/json'
     body = JSON.stringify(body)
@@ -29,7 +33,7 @@ async function request(path, credential, { method = 'GET', body, signal, binary,
     signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
   })
   if (!response.ok) {
-    if (!legacy && response.status === 401) credential.expired()
+    if (typeof credential !== 'string' && response.status === 401) credential.expired()
     const problem = await response.json().catch(() => null)
     throw new CaseApiError(response.status, problem?.code)
   }
@@ -68,10 +72,47 @@ export function listEvidence(token, caseId, signal) {
   return request(evidencePath(caseId), token, { signal })
 }
 
-export function uploadEvidence(token, caseId, file, signal) {
+export async function uploadEvidence(credential, caseId, file, signal, onProgress) {
   const body = new FormData()
   body.append('file', file)
-  return request(evidencePath(caseId), token, { method: 'POST', body, signal, timeout: 60000 })
+  try {
+    const headers = await caseHeaders(credential, 'POST', signal)
+    signal?.throwIfAborted()
+
+    return await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      const abort = () => xhr.abort()
+      xhr.open('POST', casesUrl + evidencePath(caseId))
+      xhr.responseType = 'json'
+      xhr.timeout = 60000
+      for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value)
+
+      xhr.upload.addEventListener('progress', (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          onProgress?.(Math.floor(100 * event.loaded / event.total))
+        }
+      })
+      xhr.upload.addEventListener('load', () => onProgress?.(100))
+      xhr.addEventListener('load', () => {
+        if (xhr.status < 200 || xhr.status >= 300) {
+          reject(new CaseApiError(xhr.status, xhr.response?.code))
+        } else if (!xhr.response?.id) {
+          reject(new Error('Invalid evidence upload response'))
+        } else {
+          resolve(xhr.response)
+        }
+      })
+      xhr.addEventListener('error', () => reject(new TypeError('Evidence upload network error')))
+      xhr.addEventListener('timeout', () => reject(new DOMException('Evidence upload timed out', 'TimeoutError')))
+      xhr.addEventListener('abort', () => reject(signal?.reason ?? new DOMException('Upload aborted', 'AbortError')))
+      xhr.addEventListener('loadend', () => signal?.removeEventListener('abort', abort))
+      xhr.send(body)
+      signal?.addEventListener('abort', abort, { once: true })
+    })
+  } catch (error) {
+    if (typeof credential !== 'string' && error.status === 401) credential.expired()
+    throw error
+  }
 }
 
 export function downloadEvidence(token, caseId, evidenceId, signal) {
