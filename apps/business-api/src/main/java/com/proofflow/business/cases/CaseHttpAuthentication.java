@@ -12,13 +12,10 @@ import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 
 /** Resolves the server-side actor for the configured authentication mode. */
 @Configuration(proxyBeanMethods = false)
 class CaseHttpAuthentication implements WebMvcConfigurer, HandlerInterceptor {
-    private static final String BEARER_PREFIX = "Bearer ";
-
     private final byte[] token;
     private final ActorContext actor;
     private final boolean staffEnabled;
@@ -53,21 +50,12 @@ class CaseHttpAuthentication implements WebMvcConfigurer, HandlerInterceptor {
             return false;
         }
         String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
-        if (actor == null || !matchesBearerToken(authorization)) {
+        if (actor == null || !BearerToken.matches(authorization, token)) {
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             return false;
         }
         request.setAttribute(ActorContext.REQUEST_ATTRIBUTE, actor);
         return true;
-    }
-
-    private boolean matchesBearerToken(String authorization) {
-        if (authorization == null || !authorization.regionMatches(true, 0, BEARER_PREFIX, 0, BEARER_PREFIX.length())) {
-            return false;
-        }
-        byte[] candidate = authorization.substring(BEARER_PREFIX.length()).stripLeading()
-            .getBytes(StandardCharsets.UTF_8);
-        return MessageDigest.isEqual(token, candidate);
     }
 }

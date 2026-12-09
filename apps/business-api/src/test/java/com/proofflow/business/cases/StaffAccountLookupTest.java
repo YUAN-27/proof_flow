@@ -1,70 +1,80 @@
 package com.proofflow.business.cases;
 
-import org.junit.jupiter.api.BeforeEach;
+import com.proofflow.business.identity.ActorContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.InternalAuthenticationServiceException;
-import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
-import javax.sql.DataSource;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.sql.Statement;
+import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class StaffAccountLookupTest {
-    private final DataSource dataSource = mock(DataSource.class);
-    private UserDetailsService users;
-
-    @BeforeEach
-    void startAccountService() throws SQLException {
-        var startupConnection = mock(Connection.class);
-        when(dataSource.getConnection()).thenReturn(startupConnection);
-        when(startupConnection.createStatement()).thenReturn(mock(Statement.class));
-        users = new StaffSecurityConfiguration().staffUserDetailsService(dataSource);
-    }
+    private final StaffAccountRepository accounts = mock(StaffAccountRepository.class);
+    private final StaffAccountRepository.StaffAccountRecord intake =
+        new StaffAccountRepository.StaffAccountRecord("intake", "$2a$04$hash", true, 7, "tenant-a", "staff-intake");
 
     @Test
-    void rejectsInvalidUsernameBeforeOpeningLookupConnection() throws SQLException {
+    void verifiesTheStoreAndRejectsInvalidUsernamesWithoutReadingIt() {
+        var users = new StaffSecurityConfiguration().staffUserDetailsService(accounts);
+
         assertThatThrownBy(() -> users.loadUserByUsername("Intake"))
             .isInstanceOf(UsernameNotFoundException.class);
 
-        verify(dataSource).getConnection();
-        verifyNoMoreInteractions(dataSource);
+        verify(accounts).verifyReady();
+        verifyNoMoreInteractions(accounts);
     }
 
     @Test
-    void identifiesConnectionFailure() throws SQLException {
-        var failure = new SQLException("connection unavailable");
-        when(dataSource.getConnection()).thenThrow(failure);
+    void reportsUnknownAccounts() {
+        when(accounts.find("ghost")).thenReturn(Optional.empty());
+        var users = new StaffSecurityConfiguration().staffUserDetailsService(accounts);
+
+        assertThatThrownBy(() -> users.loadUserByUsername("ghost"))
+            .isInstanceOf(UsernameNotFoundException.class);
+    }
+
+    @Test
+    void surfacesStoreFailuresAsAuthenticationServiceFailures() {
+        var failure = new StaffAccountStoreException("Could not read the staff account", new SQLException("down"));
+        when(accounts.find("intake")).thenThrow(failure);
+        var users = new StaffSecurityConfiguration().staffUserDetailsService(accounts);
 
         assertThatThrownBy(() -> users.loadUserByUsername("intake"))
             .isInstanceOf(InternalAuthenticationServiceException.class)
-            .hasMessage("Could not open database connection for staff account lookup")
+            .hasMessage("Could not read the staff account")
             .hasCause(failure);
     }
 
     @Test
-    void identifiesQueryFailureAndClosesResources() throws SQLException {
-        var connection = mock(Connection.class);
-        var statement = mock(PreparedStatement.class);
-        var failure = new SQLException("query failed");
-        when(dataSource.getConnection()).thenReturn(connection);
-        when(connection.prepareStatement(anyString())).thenReturn(statement);
-        when(statement.executeQuery()).thenThrow(failure);
+    void mapsTheStoredAccountWithItsEpochAndActor() {
+        when(accounts.find("intake")).thenReturn(Optional.of(intake));
+        var users = new StaffSecurityConfiguration().staffUserDetailsService(accounts);
 
-        assertThatThrownBy(() -> users.loadUserByUsername("intake"))
-            .isInstanceOf(InternalAuthenticationServiceException.class)
-            .hasMessage("Staff account lookup failed")
-            .hasCause(failure);
-        verify(statement).close();
-        verify(connection).close();
+        var staff = (StaffAccount) users.loadUserByUsername("intake");
+
+        assertThat(staff.getUsername()).isEqualTo("intake");
+        assertThat(staff.getPassword()).isEqualTo("$2a$04$hash");
+        assertThat(staff.isEnabled()).isTrue();
+        assertThat(staff.sessionEpoch()).isEqualTo(7);
+        assertThat(staff.actor()).isEqualTo(new ActorContext("tenant-a", "staff-intake"));
+    }
+
+    @Test
+    void keepsDisabledAccountsLoadableButDisabled() {
+        when(accounts.find("intake")).thenReturn(Optional.of(new StaffAccountRepository.StaffAccountRecord(
+            "intake", "$2a$04$hash", false, 8, "tenant-a", "staff-intake")));
+        var users = new StaffSecurityConfiguration().staffUserDetailsService(accounts);
+
+        var staff = (StaffAccount) users.loadUserByUsername("intake");
+
+        assertThat(staff.isEnabled()).isFalse();
+        assertThat(staff.sessionEpoch()).isEqualTo(8);
     }
 }

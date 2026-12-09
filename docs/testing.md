@@ -23,6 +23,19 @@ make test
 
 新 clone 可执行 `git config --local core.hooksPath .githooks` 启用仓库提供的 Git hooks。推送前，hook 将每个待推送 ref 指向的 commit 解包到临时目录。包含前端 lockfile 的快照会先执行 `npm ci` 安装依赖，再运行该快照的 `make test`。多个 ref 指向同一 commit 时只测试一次，删除 ref 时跳过测试。依赖安装或测试失败会终止推送。请在运行 Git 的终端中配置上述本地测试工具。hook 也会读取当前 checkout 的 `.env.make` 作为本机工具配置。
 
+## 需要真实 MySQL 的 Java 测试
+
+`MySqlCaseRepositoryTest`、`MySqlCaseHttpIntegrationTest`、`MySqlEvidenceMetadataRepositoryTest` 和 `MySqlStaffAccountRepositoryTest` 默认跳过。要运行它们，先在一个可丢弃的 MySQL 8.4 实例上应用 `infra/mysql/migrations/` 中的全部迁移，再设置连接信息后执行 Maven：
+
+```powershell
+$env:PROOF_FLOW_TEST_MYSQL_URL = 'jdbc:mysql://127.0.0.1:33306/proofflow'
+$env:PROOF_FLOW_TEST_MYSQL_USER = 'proofflow'
+$env:PROOF_FLOW_TEST_MYSQL_PASSWORD = '<密码>'
+(cd apps/business-api; mvn test)
+```
+
+迁移目录可直接挂到容器：`-v ${PWD}/infra/mysql/migrations:/docker-entrypoint-initdb.d:ro`。这些测试会写入随机租户和账号，不清理数据，只应在临时库上运行。
+
 ## 跨服务集成测试
 
 需准备 Docker、Compose v2 和 Python 3。首次启动前复制根目录的 `.env.example` 为 `.env`。已有 `.env` 时保留它。
