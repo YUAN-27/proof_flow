@@ -37,12 +37,14 @@ public final class MySqlCaseRepository implements CaseRepository {
         validateWrite(snapshot, audit);
         return writeWithAudit(audit, connection -> {
             try (var statement = connection.prepareStatement("""
-                INSERT INTO case_records (tenant_id, case_id, title, status, version) VALUES (?, ?, ?, ?, ?)
+                INSERT INTO case_records (tenant_id, case_id, title, status, version, description)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """)) {
                 bindKey(statement, 1, snapshot.tenantId(), snapshot.id());
                 statement.setString(3, snapshot.title());
                 statement.setString(4, snapshot.status().name());
                 statement.setLong(5, snapshot.version());
+                statement.setString(6, snapshot.description());
                 try {
                     statement.executeUpdate();
                     return true;
@@ -60,13 +62,13 @@ public final class MySqlCaseRepository implements CaseRepository {
     public Optional<CaseSnapshot> find(String tenantId, UUID caseId) {
         validateId(tenantId, "tenantId");
         try (var connection = dataSource.getConnection(); var statement = connection.prepareStatement("""
-            SELECT title, status, version FROM case_records WHERE tenant_id = ? AND case_id = ?
+            SELECT title, status, version, description FROM case_records WHERE tenant_id = ? AND case_id = ?
             """)) {
             bindKey(statement, 1, tenantId, caseId);
             try (var rows = statement.executeQuery()) {
                 if (rows.next()) {
                     return Optional.of(new CaseSnapshot(caseId, tenantId, rows.getString("title"),
-                        Status.valueOf(rows.getString("status")), rows.getLong("version")));
+                        Status.valueOf(rows.getString("status")), rows.getLong("version"), rows.getString("description")));
                 }
                 return Optional.empty();
             }
@@ -79,7 +81,7 @@ public final class MySqlCaseRepository implements CaseRepository {
     public List<CaseSnapshot> list(String tenantId, Status status, String query, int limit, int offset) {
         validateId(tenantId, "tenantId");
         try (var connection = dataSource.getConnection(); var statement = connection.prepareStatement("""
-            SELECT BIN_TO_UUID(c.case_id) AS id, c.title, c.status, c.version
+            SELECT BIN_TO_UUID(c.case_id) AS id, c.title, c.status, c.version, c.description
             FROM case_records c
             JOIN case_audit_entries a ON a.tenant_id = c.tenant_id AND a.case_id = c.case_id AND a.version = 1
             WHERE c.tenant_id = ?
@@ -100,7 +102,7 @@ public final class MySqlCaseRepository implements CaseRepository {
                 var cases = new ArrayList<CaseSnapshot>();
                 while (rows.next()) {
                     cases.add(new CaseSnapshot(UUID.fromString(rows.getString("id")), tenantId, rows.getString("title"),
-                        Status.valueOf(rows.getString("status")), rows.getLong("version")));
+                        Status.valueOf(rows.getString("status")), rows.getLong("version"), rows.getString("description")));
                 }
                 return List.copyOf(cases);
             }
@@ -114,14 +116,15 @@ public final class MySqlCaseRepository implements CaseRepository {
         validateWrite(snapshot, audit);
         return writeWithAudit(audit, connection -> {
             try (var statement = connection.prepareStatement("""
-                UPDATE case_records SET title = ?, status = ?, version = ?
+                UPDATE case_records SET title = ?, status = ?, version = ?, description = ?
                 WHERE tenant_id = ? AND case_id = ? AND version = ?
                 """)) {
                 statement.setString(1, snapshot.title());
                 statement.setString(2, snapshot.status().name());
                 statement.setLong(3, snapshot.version());
-                bindKey(statement, 4, snapshot.tenantId(), snapshot.id());
-                statement.setLong(6, expectedVersion);
+                statement.setString(4, snapshot.description());
+                bindKey(statement, 5, snapshot.tenantId(), snapshot.id());
+                statement.setLong(7, expectedVersion);
                 return statement.executeUpdate() == 1;
             }
         });

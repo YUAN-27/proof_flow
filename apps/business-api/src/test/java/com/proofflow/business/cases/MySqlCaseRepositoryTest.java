@@ -61,10 +61,11 @@ class MySqlCaseRepositoryTest extends CaseRepositoryContractTest {
     void roundTripsUnicodeAndTruncatesUtcAuditTimeToMicroseconds() {
         CaseRepository repository = newRepository();
         UUID id = UUID.randomUUID();
-        var open = new CaseSnapshot(id, "租户🙂 ", "工单 🧪", Status.OPEN, 1);
+        var open = new CaseSnapshot(id, "租户🙂 ", "工单 🧪", Status.OPEN, 1, "第一行 🧪\n第二行");
 
         assertThat(repository.insert(open, audit(open, Operation.CREATED, null))).isTrue();
         assertThat(repository.find(open.tenantId(), id)).contains(open);
+        assertThat(repository.list(open.tenantId(), Status.OPEN, id.toString(), 1, 0)).containsExactly(open);
         assertThat(repository.find(open.tenantId().stripTrailing(), id)).isEmpty();
         assertThat(repository.auditTrail(open.tenantId(), id)).singleElement().satisfies(event -> {
             assertThat(event.actorId()).isEqualTo("操作者🙂");

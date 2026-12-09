@@ -39,6 +39,34 @@ class CaseControllerTest {
     private CaseService service;
 
     @Test
+    void preservesTheOptionalDescriptionWhenReadingAndUpdatingACase() throws Exception {
+        var response = mvc.perform(post(CASES).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                    {"title":"Damaged parcel","description":"  箱角破损\\n胶带松脱  "}
+                    """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.description").value("箱角破损\n胶带松脱"))
+            .andReturn().getResponse();
+        String location = response.getHeader(HttpHeaders.LOCATION);
+
+        mvc.perform(patch(location + "/status").header(HttpHeaders.AUTHORIZATION, AUTHORIZATION)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                    {"expectedVersion":1,"status":"IN_REVIEW"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.description").value("箱角破损\n胶带松脱"));
+        mvc.perform(get(location).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.description").value("箱角破损\n胶带松脱"));
+
+        String tooLong = json.createObjectNode().put("title", "Test parcel")
+            .put("description", "字".repeat(2001)).toString();
+        mvc.perform(post(CASES).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION)
+                .contentType(MediaType.APPLICATION_JSON).content(tooLong))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void createsReadsAndUpdatesACaseThroughHttp() throws Exception {
         String id = createCase();
         mvc.perform(get(CASES + "/{caseId}", id).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION))
@@ -140,6 +168,7 @@ class CaseControllerTest {
                     {"title":"Missing serial number"}
                     """))
             .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.description").doesNotExist())
             .andExpect(jsonPath("$.status").value("OPEN"))
             .andExpect(jsonPath("$.version").value(1))
             .andReturn().getResponse();

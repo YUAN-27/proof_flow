@@ -38,10 +38,11 @@ class MySqlCaseConfiguration {
     @Bean
     CaseRepository mySqlCaseRepository(DataSource dataSource) {
         try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
-            statement.execute("SELECT 1 FROM case_records LIMIT 0");
+            statement.execute("SELECT description FROM case_records LIMIT 0");
             statement.execute("SELECT 1 FROM case_audit_entries LIMIT 0");
         } catch (SQLException error) {
-            throw new IllegalStateException("Could not open the MySQL case repository. Check the connection and V001 migration.", error);
+            throw new IllegalStateException(
+                "Could not open the MySQL case repository. Check the connection and the V001 and V005 migrations.", error);
         }
         return new MySqlCaseRepository(dataSource);
     }

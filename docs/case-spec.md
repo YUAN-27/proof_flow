@@ -8,11 +8,11 @@ Vue 工作台通过同源代理调用 Java 工单 API。服务以 `(tenantId, ca
 
 ## API 设计
 
-工单请求使用 `Authorization: Bearer <token>`。写请求的请求体为 `application/json`。三个成功响应都包含 `id`、`title`、`status`、`version`。`caseId` 使用 UUID。
+工单请求使用 `Authorization: Bearer <token>`。写请求的请求体为 `application/json`。三个成功响应都包含 `id`、`title`、`status`、`version`。工单填有问题描述时，响应还包含 `description`。`caseId` 使用 UUID。
 
 | 方法与路径 | 请求 | 成功响应 |
 | --- | --- | --- |
-| `POST /api/v1/cases` | `title` 为非空白字符串 | `201 Created`，`Location` 指向新工单 |
+| `POST /api/v1/cases` | `title` 为非空白字符串，可选填 `description` | `201 Created`，`Location` 指向新工单 |
 | `GET /api/v1/cases/{caseId}` | 路径中的工单 ID | `200 OK`，返回当前快照 |
 | `PATCH /api/v1/cases/{caseId}/status` | `expectedVersion` 为正整数，`status` 为目标状态 | `200 OK`，返回更新后的快照 |
 
