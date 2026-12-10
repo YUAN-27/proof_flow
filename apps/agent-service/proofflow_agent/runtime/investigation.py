@@ -1,0 +1,108 @@
+"""Minimal investigation runner with typed tools, checkpoints, and an optional verifier."""
+
+from dataclasses import dataclass
+
+from pydantic import ValidationError
+
+from proofflow_agent.checkpoint.models import RunCheckpoint, ToolStep
+from proofflow_agent.checkpoint.store import CheckpointConflict, CheckpointStore
+from proofflow_agent.planner.baseline import Planner, PlannerContext, ToolCall
+from proofflow_agent.schemas.report import EvidenceReference, InvestigationReport, RunErrorCode, RunStatus
+from proofflow_agent.tools.models import ReadEvidenceOutput, ToolError, ToolErrorCode, ToolName
+from proofflow_agent.tools.registry import ToolRegistry
+from proofflow_agent.verifier.citations import EvidenceVerifier, UnverifiedCitation
+
+
+@dataclass(frozen=True, slots=True)
+class RunResult:
+    checkpoint: RunCheckpoint
+    unverified_citations: tuple[UnverifiedCitation, ...] = ()
+
+
+class InvestigationRuntime:
+    def __init__(
+        self,
+        planner: Planner,
+        tools: ToolRegistry,
+        checkpoints: CheckpointStore,
+        *,
+        verifier: EvidenceVerifier | None = None,
+        max_tool_steps: int = 8,
+    ) -> None:
+        if max_tool_steps < 0:
+            raise ValueError("max_tool_steps must be nonnegative")
+        self._planner = planner
+        self._tools = tools
+        self._checkpoints = checkpoints
+        self._verifier = verifier
+        self._max_tool_steps = max_tool_steps
+
+    async def run(self, run_id: str) -> RunResult:
+        if self._checkpoints.load(run_id) is not None:
+            raise CheckpointConflict("A checkpoint already exists for this run")
+        self._checkpoints.save(RunCheckpoint(run_id=run_id, revision=1, status=RunStatus.QUEUED))
+        self._checkpoints.save(RunCheckpoint(run_id=run_id, revision=2, status=RunStatus.RUNNING))
+        steps: list[ToolStep] = []
+        read_versions: set[EvidenceReference] = set()
+
+        while True:
+            revision = len(steps) + 3
+            context = PlannerContext(run_id, tuple(step.model_copy(deep=True) for step in steps))
+            try:
+                action = await self._planner.next_action(context)
+            except Exception:
+                return self._failed(run_id, revision, RunErrorCode.INTERNAL_ERROR)
+            if isinstance(action, InvestigationReport):
+                return self._publish(run_id, revision, action, frozenset(read_versions))
+            if len(steps) == self._max_tool_steps:
+                return self._failed(run_id, revision, RunErrorCode.INTERNAL_ERROR)
+
+            step = await self._run_tool(run_id, action)
+            if step.error_code is not None:
+                return self._failed(run_id, revision, RunErrorCode.TOOL_ERROR, step=step)
+            if step.name == ToolName.READ_EVIDENCE and isinstance(step.result, ReadEvidenceOutput):
+                evidence = step.result.evidence
+                read_versions.add(EvidenceReference(evidence_id=evidence.evidence_id, version=evidence.version))
+            steps.append(step)
+            self._checkpoints.save(
+                RunCheckpoint(run_id=run_id, revision=revision, status=RunStatus.RUNNING, step=step)
+            )
+
+    async def _run_tool(self, run_id: str, call: ToolCall) -> ToolStep:
+        arguments = {**call.arguments, "runId": run_id}
+        try:
+            result = await self._tools.invoke(call.name, arguments)
+        except ToolError as error:
+            return ToolStep(name=call.name, arguments=arguments, error_code=error.code)
+        except ValidationError:
+            return ToolStep(name=call.name, arguments=arguments, error_code=ToolErrorCode.INVALID_REQUEST)
+        return ToolStep(name=call.name, arguments=arguments, result=result)
+
+    def _publish(
+        self,
+        run_id: str,
+        revision: int,
+        report: InvestigationReport,
+        read_versions: frozenset[EvidenceReference],
+    ) -> RunResult:
+        if report.run_id != run_id:
+            return self._failed(run_id, revision, RunErrorCode.INTERNAL_ERROR)
+        if self._verifier is not None:
+            issues = self._verifier.verify(report, read_versions)
+            if issues:
+                failure = self._failed(run_id, revision, RunErrorCode.VERIFICATION_FAILED)
+                return RunResult(failure.checkpoint, unverified_citations=issues)
+        checkpoint = RunCheckpoint(
+            run_id=run_id, revision=revision, status=RunStatus.SUCCEEDED, report=report
+        )
+        self._checkpoints.save(checkpoint)
+        return RunResult(checkpoint)
+
+    def _failed(
+        self, run_id: str, revision: int, error: RunErrorCode, *, step: ToolStep | None = None
+    ) -> RunResult:
+        checkpoint = RunCheckpoint(
+            run_id=run_id, revision=revision, status=RunStatus.FAILED, error_code=error, step=step
+        )
+        self._checkpoints.save(checkpoint)
+        return RunResult(checkpoint)
