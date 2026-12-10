@@ -1,54 +1,34 @@
 package com.proofflow.business.cases;
 
+import com.proofflow.business.db.DatabaseAccessException;
+import com.proofflow.business.db.DatabaseService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.env.Environment;
-import org.springframework.util.ClassUtils;
 
-import javax.sql.DataSource;
-import java.sql.SQLException;
+import java.util.List;
 
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "proofflow.cases.repository", havingValue = "mysql")
 class MySqlCaseConfiguration {
     @Bean
-    DataSource caseMySqlDataSource(Environment environment) {
-        String url = environment.getRequiredProperty("proofflow.cases.mysql.url");
-        if (!url.startsWith("jdbc:mysql://")) {
-            throw new IllegalArgumentException("proofflow.cases.mysql.url must start with jdbc:mysql://");
-        }
-
-        ClassLoader loader = ClassUtils.getDefaultClassLoader();
-        Class<? extends DataSource> type;
+    CaseRepository mySqlCaseRepository(DatabaseService database) {
         try {
-            type = ClassUtils.forName("com.mysql.cj.jdbc.MysqlDataSource", loader).asSubclass(DataSource.class);
-        } catch (ClassNotFoundException error) {
-            throw new IllegalStateException("Add MySQL Connector/J to the application classpath", error);
-        }
-
-        return DataSourceBuilder.create(loader).type(type)
-            .url(url)
-            .username(environment.getRequiredProperty("proofflow.cases.mysql.user"))
-            .password(environment.getRequiredProperty("proofflow.cases.mysql.password"))
-            .build();
-    }
-
-    @Bean
-    CaseRepository mySqlCaseRepository(DataSource dataSource) {
-        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
-            statement.execute("SELECT description FROM case_records LIMIT 0");
-            statement.execute("SELECT 1 FROM case_audit_entries LIMIT 0");
-        } catch (SQLException error) {
+            database.verifyTableColumns("case_records",
+                List.of("tenant_id", "case_id", "title", "status", "version", "description"));
+            database.verifyTableColumns("case_audit_entries",
+                List.of("tenant_id", "case_id", "version", "actor_id", "operation", "occurred_at", "previous_status", "status"));
+        } catch (DatabaseAccessException error) {
             throw new IllegalStateException(
-                "Could not open the MySQL case repository. Check the connection and the V001 and V005 migrations.", error);
+                "Could not open the MySQL case repository. Check the connection and the V001 and V005 migrations.",
+                error.getCause() != null ? error.getCause() : error
+            );
         }
-        return new MySqlCaseRepository(dataSource);
+        return new MySqlCaseRepository(database);
     }
 
     @Bean
-    StaffAccountRepository staffAccountRepository(DataSource dataSource) {
-        return new MySqlStaffAccountRepository(dataSource);
+    StaffAccountRepository staffAccountRepository(DatabaseService database) {
+        return new MySqlStaffAccountRepository(database);
     }
 }

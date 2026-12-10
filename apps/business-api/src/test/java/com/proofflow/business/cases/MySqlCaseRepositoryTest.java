@@ -4,10 +4,12 @@ import com.proofflow.business.cases.CaseService.AuditEntry;
 import com.proofflow.business.cases.CaseService.CaseSnapshot;
 import com.proofflow.business.cases.CaseService.Operation;
 import com.proofflow.business.cases.CaseService.Status;
+import com.proofflow.business.db.CloseableDatabaseService;
+import com.proofflow.business.db.DatabaseService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
-import javax.sql.DataSource;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.UUID;
@@ -18,19 +20,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @EnabledIfEnvironmentVariable(named = "PROOF_FLOW_TEST_MYSQL_URL", matches = "jdbc:mysql:.+")
 class MySqlCaseRepositoryTest extends CaseRepositoryContractTest {
     private static final Instant NOW = Instant.parse("2026-11-24T03:00:00.123456789Z");
+    private CloseableDatabaseService database;
+
+    @AfterEach
+    void closeDatabase() {
+        if (database != null) {
+            database.close();
+        }
+    }
 
     @Override
     CaseRepository newRepository() {
-        try {
-            Class<?> type = Class.forName("com.mysql.cj.jdbc.MysqlDataSource");
-            var dataSource = (DataSource) type.getConstructor().newInstance();
-            type.getMethod("setURL", String.class).invoke(dataSource, System.getenv("PROOF_FLOW_TEST_MYSQL_URL"));
-            type.getMethod("setUser", String.class).invoke(dataSource, System.getenv("PROOF_FLOW_TEST_MYSQL_USER"));
-            type.getMethod("setPassword", String.class).invoke(dataSource, System.getenv("PROOF_FLOW_TEST_MYSQL_PASSWORD"));
-            return new MySqlCaseRepository(dataSource);
-        } catch (ReflectiveOperationException error) {
-            throw new IllegalStateException("Add MySQL Connector/J to the test classpath", error);
+        if (database != null) {
+            database.close();
         }
+        database = DatabaseService.fromMySql(
+            System.getenv("PROOF_FLOW_TEST_MYSQL_URL"),
+            System.getenv("PROOF_FLOW_TEST_MYSQL_USER"),
+            System.getenv("PROOF_FLOW_TEST_MYSQL_PASSWORD")
+        );
+        return new MySqlCaseRepository(database);
     }
 
     @Test
