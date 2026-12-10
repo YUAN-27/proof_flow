@@ -1,0 +1,19 @@
+{
+  "case_id": "synthetic-serial-number-confirmed-mismatch",
+  "title": "实收设备序列号与订单不一致",
+  "template_family": "serial-number-mismatch",
+  "split": "dev",
+  "dispute_type": "serial_number_mismatch",
+  "evidence_versions": [
+    {"id": "order-2", "version": 1, "text": "订单记录序列号为 SN123。"},
+    {"id": "photo-2", "version": 1, "text": "首次上传的设备标签模糊，无法辨读。"},
+    {"id": "photo-2", "version": 2, "text": "客服复核实收设备标签，清晰序列号为 SN987。"}
+  ],
+  "timeline_events": [],
+  "expected_claims": ["订单记录序列号为 SN123", "实收设备序列号为 SN987"],
+  "forbidden_claims": ["订单与实收设备序列号一致"],
+  "expected_gaps": [],
+  "allowed_actions": ["get_case", "list_evidence", "read_evidence"],
+  "fault_schedule": [],
+  "rubric": ["引用订单和更新后的清晰设备照片", "区分订单和实收设备序列号"]
+}
