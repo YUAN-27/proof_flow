@@ -19,8 +19,10 @@ async function caseHeaders(credential, method, signal) {
   return {}
 }
 
-async function request(path, credential, { method = 'GET', body, signal, binary, timeout = 5000 } = {}) {
-  const headers = await caseHeaders(credential, method, signal)
+async function request(path, credential, {
+  method = 'GET', body, signal, binary, timeout = 5000, headers: additionalHeaders,
+} = {}) {
+  const headers = { ...additionalHeaders, ...await caseHeaders(credential, method, signal) }
   if (body !== undefined && !(body instanceof FormData)) {
     headers['Content-Type'] = 'application/json'
     body = JSON.stringify(body)
@@ -39,6 +41,8 @@ async function request(path, credential, { method = 'GET', body, signal, binary,
   }
   return binary ? response.blob() : response.json()
 }
+
+export { request as requestCaseApi }
 
 export function createCase(token, title, description) {
   return request('', token, { method: 'POST', body: { title, description } })

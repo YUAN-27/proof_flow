@@ -3,6 +3,8 @@ import { computed, nextTick, ref } from 'vue'
 import CaseEvidencePanel from './CaseEvidencePanel.vue'
 import CaseAuditTimeline from './CaseAuditTimeline.vue'
 import CaseQueue from './CaseQueue.vue'
+import InvestigationRunsPanel from '../runs/InvestigationRunsPanel.vue'
+import InvestigationReviewPanel from '../review/InvestigationReviewPanel.vue'
 import { createCase, readCase, updateCaseStatus } from './caseApi.js'
 
 const props = defineProps({ staffCredential: { type: Object, default: null } })
@@ -179,6 +181,11 @@ function advanceCase() {
           </div>
           <CaseAuditTimeline :case-id="selected.id" :credential="credential" :states="states" :version="selected.version" />
           <CaseEvidencePanel :key="selected.id" :case-id="selected.id" :credential="credential" />
+          <details :key="selected.id + '-investigation'" class="investigation-details">
+            <summary>调查与复核</summary>
+            <InvestigationRunsPanel />
+            <InvestigationReviewPanel />
+          </details>
         </template>
         <p v-else-if="action === 'loadCase'" class="muted" role="status">正在加载工单…</p>
         <p v-else class="muted">从队列选择一张工单，或创建新工单。</p>
@@ -231,6 +238,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .case-description { margin-top: 0.5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; }
+
+.investigation-details { margin-top: 1.35rem; padding-top: 1rem; border-top: 1px solid #dbe3ed; }
+.investigation-details summary { cursor: pointer; font-weight: 600; }
 
 @media (max-width: 45rem) {
   .workspace-heading { flex-direction: column; }
