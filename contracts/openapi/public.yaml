@@ -21,6 +21,162 @@ paths:
                     const: business-api
                   status:
                     const: ok
+  /internal/v1/investigation-runs/{runId}/case:
+    x-internal: true
+    parameters:
+      - $ref: '#/components/parameters/AgentToolRunId'
+    get:
+      operationId: agentGetCase
+      summary: Read the case assigned to this run
+      security:
+        - agentToolBearer: []
+      responses:
+        '200':
+          description: Case snapshot and the evidence-set version pinned by the run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentToolCase'
+        '400':
+          $ref: '#/components/responses/AgentToolBadRequest'
+        '401':
+          $ref: '#/components/responses/AgentToolUnauthorized'
+        '403':
+          $ref: '#/components/responses/AgentToolForbidden'
+        '404':
+          $ref: '#/components/responses/AgentToolRunNotFound'
+        '503':
+          $ref: '#/components/responses/AgentToolUnavailable'
+  /internal/v1/investigation-runs/{runId}/evidence:
+    x-internal: true
+    parameters:
+      - $ref: '#/components/parameters/AgentToolRunId'
+    get:
+      operationId: agentListEvidence
+      summary: List readable evidence versions in the run's pinned snapshot
+      description: >
+        Each source attachment appears at most once with the published version selected
+        by the snapshot. Listings contain metadata. Read a version to obtain its text.
+      security:
+        - agentToolBearer: []
+      responses:
+        '200':
+          description: Metadata for the evidence versions available to this run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentToolEvidenceList'
+        '400':
+          $ref: '#/components/responses/AgentToolBadRequest'
+        '401':
+          $ref: '#/components/responses/AgentToolUnauthorized'
+        '403':
+          $ref: '#/components/responses/AgentToolForbidden'
+        '404':
+          $ref: '#/components/responses/AgentToolRunNotFound'
+        '503':
+          $ref: '#/components/responses/AgentToolUnavailable'
+  /internal/v1/investigation-runs/{runId}/evidence/{evidenceId}/versions/{version}:
+    x-internal: true
+    parameters:
+      - $ref: '#/components/parameters/AgentToolRunId'
+      - name: evidenceId
+        in: path
+        required: true
+        description: Stable ID of the source attachment
+        schema: {type: string, format: uuid}
+      - name: version
+        in: path
+        required: true
+        description: Version of the extracted evidence for this attachment
+        schema: {type: integer, format: int64, minimum: 1}
+    get:
+      operationId: agentReadEvidence
+      summary: Read extracted text for the exact evidence version
+      description: The pair of evidence ID and version must be present in the run's pinned snapshot.
+      security:
+        - agentToolBearer: []
+      responses:
+        '200':
+          description: Extracted text and identity of the version read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentToolEvidenceText'
+        '400':
+          $ref: '#/components/responses/AgentToolBadRequest'
+        '401':
+          $ref: '#/components/responses/AgentToolUnauthorized'
+        '403':
+          $ref: '#/components/responses/AgentToolForbidden'
+        '404':
+          description: Run outside the caller's scope or exact evidence version absent from the run snapshot
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/AgentToolProblem'
+                  - properties:
+                      code: {enum: [RUN_NOT_FOUND, EVIDENCE_VERSION_NOT_FOUND]}
+        '503':
+          $ref: '#/components/responses/AgentToolUnavailable'
+  /internal/v1/investigation-runs/{runId}/evidence-requests:
+    x-internal: true
+    parameters:
+      - $ref: '#/components/parameters/AgentToolRunId'
+    post:
+      operationId: agentRequestEvidence
+      summary: Record a proposed evidence request for staff review
+      description: >
+        Java stores the proposal for the run and audits the service actor.
+        New proposals are accepted while the run is RUNNING. Replaying an accepted
+        payload with the same key in the same run returns the original receipt,
+        regardless of a subsequent run status change.
+      security:
+        - agentToolBearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentToolEvidenceRequest'
+      responses:
+        '201':
+          description: Evidence request recorded for staff review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentToolEvidenceRequestReceipt'
+        '200':
+          description: Receipt for a previously accepted request with the same run, key, and payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentToolEvidenceRequestReceipt'
+        '400':
+          $ref: '#/components/responses/AgentToolBadRequest'
+        '401':
+          $ref: '#/components/responses/AgentToolUnauthorized'
+        '403':
+          $ref: '#/components/responses/AgentToolForbidden'
+        '404':
+          $ref: '#/components/responses/AgentToolRunNotFound'
+        '409':
+          description: The key was used for a different payload or the run is no longer accepting new proposals
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/AgentToolProblem'
+                  - properties:
+                      code: {enum: [IDEMPOTENCY_CONFLICT, RUN_NOT_WRITABLE]}
+        '503':
+          $ref: '#/components/responses/AgentToolUnavailable'
   /api/v1/cases:
     get:
       operationId: listCases
@@ -283,11 +439,24 @@ paths:
           description: Evidence metadata or file storage is unavailable
 components:
   securitySchemes:
+    agentToolBearer:
+      type: http
+      scheme: bearer
+      description: >
+        Agent-service credential for the Java backend network. Java resolves the
+        service identity, tenant, allowed operations, and run access from server-side
+        authorization. These routes are outside the frontend proxy's /api/v1/ prefix.
     caseBearer:
       type: http
       scheme: bearer
       description: Opt-in local integration credential configured on the server
   parameters:
+    AgentToolRunId:
+      in: path
+      name: runId
+      required: true
+      description: ID of the investigation run in the caller's authorized tenant and run scope
+      schema: {type: string, format: uuid}
     CaseId:
       in: path
       name: caseId
@@ -296,6 +465,54 @@ components:
         type: string
         format: uuid
   responses:
+    AgentToolBadRequest:
+      description: Invalid identifier, version, idempotency key, or request body
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/AgentToolProblem'
+              - properties:
+                  code: {const: INVALID_REQUEST}
+    AgentToolUnauthorized:
+      description: Missing, invalid, or expired service credential
+      headers:
+        WWW-Authenticate:
+          schema: {type: string, const: Bearer}
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/AgentToolProblem'
+              - properties:
+                  code: {const: UNAUTHENTICATED}
+    AgentToolForbidden:
+      description: The authenticated service is denied this tool operation
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/AgentToolProblem'
+              - properties:
+                  code: {const: TOOL_FORBIDDEN}
+    AgentToolRunNotFound:
+      description: The investigation run is absent or outside the authorized tenant and run scope
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/AgentToolProblem'
+              - properties:
+                  code: {const: RUN_NOT_FOUND}
+    AgentToolUnavailable:
+      description: Temporary Java service or storage failure
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/AgentToolProblem'
+              - properties:
+                  code: {const: TOOL_UNAVAILABLE}
     CaseFound:
       description: Case snapshot
       content:
@@ -359,3 +576,112 @@ components:
           type: integer
           format: int64
           minimum: 1
+    AgentToolEvidenceSetVersion:
+      type: integer
+      format: int64
+      minimum: 0
+      description: >
+        Per-case evidence-set revision pinned at run creation. Zero denotes an empty
+        snapshot. This is the counter carried by evidence.ready payload.evidence_set_version.
+        The event envelope aggregate_version tracks the aggregate stream separately.
+    AgentToolCase:
+      type: object
+      additionalProperties: false
+      required: [case, evidenceSetVersion]
+      properties:
+        case:
+          $ref: '#/components/schemas/Case'
+        evidenceSetVersion:
+          $ref: '#/components/schemas/AgentToolEvidenceSetVersion'
+      examples:
+        - case:
+            id: cb9d71c5-81da-41c5-905b-b8b868e6be65
+            title: Unreadable device serial number
+            status: IN_REVIEW
+            version: 2
+          evidenceSetVersion: 1
+    AgentToolEvidenceVersion:
+      type: object
+      additionalProperties: false
+      required: [evidenceId, version, evidenceVersionId, filename]
+      properties:
+        evidenceId:
+          type: string
+          format: uuid
+          description: Stable ID of the source attachment
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Extraction revision within the attachment, used together with evidenceId as a citation
+        evidenceVersionId:
+          type: string
+          format: uuid
+          description: ID of the extracted revision, carried by evidence.ready payload.evidence_version_id
+        filename: {type: string, minLength: 1}
+    AgentToolEvidenceList:
+      type: object
+      additionalProperties: false
+      required: [evidenceSetVersion, items]
+      properties:
+        evidenceSetVersion:
+          $ref: '#/components/schemas/AgentToolEvidenceSetVersion'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentToolEvidenceVersion'
+    AgentToolEvidenceText:
+      type: object
+      additionalProperties: false
+      required: [evidence, text]
+      properties:
+        evidence:
+          $ref: '#/components/schemas/AgentToolEvidenceVersion'
+        text: {type: string, minLength: 1}
+      examples:
+        - evidence:
+            evidenceId: 9dfa69de-459d-4170-a452-6ee0948403f1
+            version: 1
+            evidenceVersionId: 3665bd39-be71-4426-ac29-38cc0170c76e
+            filename: order.pdf
+          text: The order records serial number SN123.
+    AgentToolEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required: [gapId, description]
+      properties:
+        gapId:
+          type: string
+          minLength: 1
+          description: Run-local identifier of the gap motivating the proposal
+        description:
+          type: string
+          minLength: 1
+          description: Evidence requested to resolve the gap
+      examples:
+        - gapId: delivered-serial
+          description: Request a clear photo of the device label.
+    AgentToolEvidenceRequestReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, const: PENDING_REVIEW}
+    AgentToolProblem:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum:
+            - INVALID_REQUEST
+            - UNAUTHENTICATED
+            - TOOL_FORBIDDEN
+            - RUN_NOT_FOUND
+            - EVIDENCE_VERSION_NOT_FOUND
+            - IDEMPOTENCY_CONFLICT
+            - RUN_NOT_WRITABLE
+            - TOOL_UNAVAILABLE
+        title: {type: string}
+        detail: {type: string}
