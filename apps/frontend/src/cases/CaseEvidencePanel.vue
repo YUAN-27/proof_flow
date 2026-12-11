@@ -11,6 +11,7 @@ const maxFileBytes = 10 * 1024 * 1024
 const imageTypes = ['image/png', 'image/jpeg']
 const requests = new AbortController()
 const entries = ref(null)
+const unsupported = ref(false)
 const preview = ref(null)
 const file = ref(null)
 const fileInput = ref(null)
@@ -34,6 +35,7 @@ const errors = {
   401: '凭据已失效，请重新登录或检查联调凭据。',
   403: '上传请求被拒绝，请刷新页面后再试。',
   404: '工单或附件不存在，或当前服务尚未启用附件 API。',
+  405: '当前服务未启用该附件操作。',
   413: '单个文件不能超过 10 MiB。',
   415: '请选择 PDF、PNG 或 JPEG 文件。',
   503: '当前附件存储空间已满。',
@@ -47,6 +49,12 @@ async function run(name, operation) {
     await operation(requests.signal)
   } catch (error) {
     if (!requests.signal.aborted) {
+      if (name === 'refresh' && (error.status === 404 || error.status === 405)) {
+        unsupported.value = true
+        entries.value = null
+        closePreview()
+        return
+      }
       const uploadFallback = error.name === 'TimeoutError'
         ? '等待上传结果超时，请先刷新附件确认是否已上传，再决定是否重试。'
         : '未能确认上传结果，请先刷新附件确认是否已上传，再决定是否重试。'
@@ -63,6 +71,7 @@ async function run(name, operation) {
 }
 
 function refresh() {
+  unsupported.value = false
   return run('refresh', async (signal) => {
     const records = await listEvidence(props.credential, props.caseId, signal)
     if (signal.aborted) return
@@ -186,6 +195,7 @@ onUnmounted(() => {
       </button>
     </form>
     <p v-if="entries === null && busy" class="muted" role="status">正在加载附件…</p>
+    <p v-else-if="unsupported" class="muted" role="status">本部署未启用附件。</p>
     <p v-else-if="entries?.length === 0" class="muted">暂无附件。</p>
     <ul v-else-if="entries?.length" class="attachment-list">
       <li v-for="entry in entries" :key="entry.id">

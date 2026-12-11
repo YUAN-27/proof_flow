@@ -17,6 +17,10 @@ const queue = ref(null)
 const detailHeading = ref(null)
 const token = ref('')
 const title = ref('')
+const maxTitleBytes = 65535
+const utf8Encoder = new TextEncoder()
+const titleBytes = computed(() => utf8Encoder.encode(title.value.trim()).length)
+const titleTooLong = computed(() => titleBytes.value > maxTitleBytes)
 const description = ref('')
 const maxDescriptionLength = 2000
 const descriptionTooLong = computed(() => Array.from(description.value).length > maxDescriptionLength)
@@ -75,7 +79,7 @@ async function run(name, operation) {
 }
 
 function submitNewCase() {
-  if (!title.value.trim() || descriptionTooLong.value) return
+  if (!title.value.trim() || titleTooLong.value || descriptionTooLong.value) return
   return run('submitNewCase', async (credential) => {
     displayCase(await createCase(credential, title.value.trim(), description.value || undefined))
     queueRevision.value++
@@ -140,14 +144,18 @@ function advanceCase() {
         <form class="panel" @submit.prevent="submitNewCase">
           <h3>创建工单</h3>
           <label for="new-case-title">工单标题</label>
-          <input id="new-case-title" v-model="title" type="text" required :disabled="pending">
+          <input id="new-case-title" v-model="title" type="text" required :disabled="pending"
+            aria-describedby="case-title-limit" :aria-invalid="titleTooLong || undefined">
+          <p id="case-title-limit" :class="titleTooLong ? 'field-error' : 'muted'" aria-live="polite">
+            {{ titleTooLong ? `工单标题超过上限（${titleBytes}/${maxTitleBytes} 字节），请缩短后提交。` : `最多 ${maxTitleBytes} 字节。` }}
+          </p>
           <label for="new-case-description">问题描述（选填）</label>
           <textarea id="new-case-description" v-model="description" rows="4" :disabled="pending"
             aria-describedby="case-description-limit" :aria-invalid="descriptionTooLong || undefined"></textarea>
           <p id="case-description-limit" :class="descriptionTooLong ? 'field-error' : 'muted'" aria-live="polite">
             {{ descriptionTooLong ? '问题描述超过上限，请缩短后提交。' : `最多 ${maxDescriptionLength} 字符。` }}
           </p>
-          <button class="primary" type="submit" :disabled="!ready || !title.trim() || descriptionTooLong">
+          <button class="primary" type="submit" :disabled="!ready || !title.trim() || titleTooLong || descriptionTooLong">
             {{ action === 'submitNewCase' ? '正在创建…' : '创建工单' }}
           </button>
         </form>

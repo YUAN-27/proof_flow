@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { listCases } from './caseApi.js'
 
 const props = defineProps({
@@ -23,6 +23,7 @@ function focusSelection() {
 defineExpose({ focusSelection })
 
 const pageSize = 25
+const maxOffset = 1_000_000
 const text = ref('')
 const query = ref('')
 const status = ref('OPEN')
@@ -32,6 +33,13 @@ const hasMore = ref(false)
 const pending = ref(false)
 const error = ref(false)
 const refresh = ref(0)
+const nextOffsetBlocked = computed(() => hasMore.value && offset.value + pageSize > maxOffset)
+
+function nextPage() {
+  if (hasMore.value && offset.value + pageSize <= maxOffset) {
+    offset.value += pageSize
+  }
+}
 
 function search() {
   offset.value = 0
@@ -54,7 +62,7 @@ watch([() => props.credential, status, query, offset, () => props.revision, refr
   pending.value = true
   try {
     const page = await listCases(props.credential, {
-      status: status.value, query: query.value, offset: offset.value, signal: request.signal,
+      status: status.value, query: query.value, limit: pageSize, offset: offset.value, signal: request.signal,
     })
     if (request.signal.aborted) return
     if (!page.items.length && offset.value) {
@@ -104,10 +112,11 @@ watch([() => props.credential, status, query, offset, () => props.revision, refr
       </li>
     </ul>
     <nav v-if="offset || hasMore" class="pages" aria-label="工单分页">
-      <button type="button" :disabled="!offset || pending" @click="offset -= pageSize">上一页</button>
+      <button type="button" :disabled="!offset || pending" @click="offset = Math.max(0, offset - pageSize)">上一页</button>
       <span>第 {{ offset / pageSize + 1 }} 页</span>
-      <button type="button" :disabled="!hasMore || pending" @click="offset += pageSize">下一页</button>
+      <button type="button" :disabled="!hasMore || nextOffsetBlocked || pending" @click="nextPage">下一页</button>
     </nav>
+    <p v-if="nextOffsetBlocked" class="muted" role="status">已达分页上限，请使用搜索条件缩小范围。</p>
   </section>
 </template>
 

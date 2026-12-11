@@ -21,11 +21,117 @@ paths:
                     const: business-api
                   status:
                     const: ok
+  /api/v1/staff/csrf:
+    get:
+      operationId: getStaffCsrf
+      summary: Issue or return the CSRF token for staff session forms and writes
+      description: >
+        Registered only when proofflow.staff.enabled=true (returns 404 when disabled).
+        Issues a session cookie if needed and returns the token required on staff login, logout, and write requests.
+      responses:
+        '200':
+          description: Current CSRF token metadata
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfToken'
+        '404':
+          $ref: '#/components/responses/StaffDisabled'
+  /api/v1/staff/login:
+    post:
+      operationId: loginStaff
+      summary: Sign in to a staff session with username and password
+      description: >
+        Registered only when proofflow.staff.enabled=true. Requires the session cookie and CSRF token
+        from GET /api/v1/staff/csrf (via the headerName header or parameterName form field).
+        After a 204 response, fetch GET /api/v1/staff/csrf again before write requests because login rotates the CSRF token.
+      security:
+        - staffSession: []
+          staffCsrf: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+                password:
+                  type: string
+                  format: password
+                  minLength: 1
+      responses:
+        '204':
+          description: Staff session established
+        '401':
+          description: Invalid credentials, disabled account, or unknown username
+        '403':
+          $ref: '#/components/responses/StaffCsrfForbidden'
+        '404':
+          $ref: '#/components/responses/StaffDisabled'
+  /api/v1/staff/me:
+    get:
+      operationId: getStaffMe
+      summary: Return the tenant and actor identity for the active staff session
+      description: >
+        Registered only when proofflow.staff.enabled=true.
+        Only staff session cookies are accepted; bearer credentials are rejected.
+      security:
+        - staffSession: []
+      responses:
+        '200':
+          description: Authenticated staff actor context
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffIdentity'
+        '401':
+          $ref: '#/components/responses/StaffUnauthorized'
+        '404':
+          $ref: '#/components/responses/StaffDisabled'
+        '503':
+          description: Staff account store is unavailable during session revalidation
+  /api/v1/staff/logout:
+    post:
+      operationId: logoutStaff
+      summary: Invalidate the current staff session
+      description: >
+        Registered only when proofflow.staff.enabled=true.
+        Requires the session cookie and CSRF token from GET /api/v1/staff/csrf.
+      security:
+        - staffSession: []
+          staffCsrf: []
+      responses:
+        '204':
+          description: Staff session invalidated
+        '403':
+          $ref: '#/components/responses/StaffCsrfForbidden'
+        '404':
+          $ref: '#/components/responses/StaffDisabled'
   /api/v1/cases:
     get:
       operationId: listCases
       summary: List cases in the authenticated tenant, newest first
+      description: >
+        Accepts a staff session cookie when proofflow.staff.enabled=true, or a local integration
+        bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
         - caseBearer: []
       parameters:
         - name: status
@@ -34,8 +140,14 @@ paths:
             $ref: '#/components/schemas/CaseStatus'
         - name: q
           in: query
-          description: Literal substring of the title or case ID, ignoring case
-          schema: {type: string, maxLength: 200}
+          description: >
+            Literal substring of the title or case ID, ignoring case.
+            Leading and trailing whitespace is trimmed (String.strip()) before matching.
+          # Server enforces q.length() <= 200 in UTF-16 code units (prior to trimming), not Unicode code points.
+          schema:
+            type: string
+            maxLength: 200
+            description: Maximum 200 UTF-16 code units (Java String.length()), checked before trimming whitespace.
         - name: limit
           in: query
           schema: {type: integer, minimum: 1, maximum: 100, default: 25}
@@ -57,13 +169,18 @@ paths:
                       $ref: '#/components/schemas/Case'
                   hasMore: {type: boolean}
         '400':
-          description: Invalid filters or pagination
+          description: Invalid filters or pagination (including q exceeding 200 UTF-16 code units)
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
     post:
       operationId: createCase
       summary: Create a case with status OPEN and version 1
+      description: >
+        Accepts a staff session cookie with a CSRF header when proofflow.staff.enabled=true,
+        or a local integration bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
+          staffCsrf: []
         - caseBearer: []
       requestBody:
         required: true
@@ -98,13 +215,19 @@ paths:
           description: Invalid JSON or missing or invalid title
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
+        '403':
+          $ref: '#/components/responses/StaffCsrfForbidden'
   /api/v1/cases/{caseId}:
     parameters:
       - $ref: '#/components/parameters/CaseId'
     get:
       operationId: getCase
       summary: Read a case in the authenticated tenant
+      description: >
+        Accepts a staff session cookie when proofflow.staff.enabled=true, or a local integration
+        bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
         - caseBearer: []
       responses:
         '200':
@@ -121,7 +244,11 @@ paths:
     get:
       operationId: getCaseAudit
       summary: Read case history in version order
+      description: >
+        Accepts a staff session cookie when proofflow.staff.enabled=true, or a local integration
+        bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
         - caseBearer: []
       responses:
         '200':
@@ -144,6 +271,8 @@ paths:
                         - type: 'null'
                     status:
                       $ref: '#/components/schemas/CaseStatus'
+        '400':
+          description: Invalid case identifier
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
         '404':
@@ -154,7 +283,12 @@ paths:
     patch:
       operationId: updateCaseStatus
       summary: Update the status using the current version
+      description: >
+        Accepts a staff session cookie with a CSRF header when proofflow.staff.enabled=true,
+        or a local integration bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
+          staffCsrf: []
         - caseBearer: []
       requestBody:
         required: true
@@ -177,26 +311,45 @@ paths:
           description: Invalid case identifier, JSON, version, or status
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
+        '403':
+          $ref: '#/components/responses/StaffCsrfForbidden'
         '404':
-          $ref: '#/components/responses/CaseNotFound'
+          description: Case does not exist in the authenticated tenant
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ProblemDetail'
+                  - type: object
+                    required: [code]
+                    properties:
+                      code:
+                        type: string
+                        enum: [NOT_FOUND]
         '409':
           description: Stale version or invalid status transition
           content:
             application/problem+json:
               schema:
-                type: object
-                required: [code]
-                properties:
-                  code:
-                    type: string
-                    enum: [VERSION_CONFLICT, INVALID_STATUS_TRANSITION]
+                allOf:
+                  - $ref: '#/components/schemas/ProblemDetail'
+                  - type: object
+                    required: [code]
+                    properties:
+                      code:
+                        type: string
+                        enum: [VERSION_CONFLICT, INVALID_STATUS_TRANSITION]
   /api/v1/cases/{caseId}/evidence:
     parameters:
       - $ref: '#/components/parameters/CaseId'
     get:
       operationId: listCaseEvidence
       summary: List evidence metadata for a case
+      description: >
+        Accepts a staff session cookie when proofflow.staff.enabled=true, or a local integration
+        bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
         - caseBearer: []
       responses:
         '200':
@@ -207,16 +360,23 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/CaseEvidence'
+        '400':
+          description: Invalid case identifier
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
         '404':
-          $ref: '#/components/responses/CaseNotFound'
+          description: Case does not exist in the authenticated tenant, or evidence endpoints are disabled
         '503':
           description: Evidence metadata storage is unavailable
     post:
       operationId: uploadCaseEvidence
       summary: Upload one PDF, PNG or JPEG up to 10 MiB
+      description: >
+        Accepts a staff session cookie with a CSRF header when proofflow.staff.enabled=true,
+        or a local integration bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
+          staffCsrf: []
         - caseBearer: []
       requestBody:
         required: true
@@ -245,8 +405,10 @@ paths:
           description: Missing file, empty file, or invalid filename or case identifier
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
+        '403':
+          $ref: '#/components/responses/StaffCsrfForbidden'
         '404':
-          $ref: '#/components/responses/CaseNotFound'
+          description: Case does not exist in the authenticated tenant, or evidence endpoints are disabled
         '413':
           description: File or multipart request exceeds the upload limit
         '415':
@@ -265,7 +427,11 @@ paths:
     get:
       operationId: downloadCaseEvidence
       summary: Download the original file as an attachment
+      description: >
+        Accepts a staff session cookie when proofflow.staff.enabled=true, or a local integration
+        bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
         - caseBearer: []
       responses:
         '200':
@@ -275,18 +441,32 @@ paths:
               schema:
                 type: string
                 format: binary
+        '400':
+          description: Invalid case or evidence identifier
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
         '404':
-          description: The case or attachment does not exist in the authenticated tenant
+          description: The case or attachment does not exist in the authenticated tenant, or evidence endpoints are disabled
         '503':
           description: Evidence metadata or file storage is unavailable
 components:
   securitySchemes:
+    staffSession:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: HttpOnly session cookie issued by POST /api/v1/staff/login when proofflow.staff.enabled=true
+    staffCsrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-TOKEN
+      description: Synchronizer CSRF token returned by GET /api/v1/staff/csrf (headerName may be checked dynamically)
     caseBearer:
       type: http
       scheme: bearer
-      description: Opt-in local integration credential configured on the server
+      description: >
+        Opt-in local integration credential configured on the server.
+        Rejected with 401 when staff session mode (proofflow.staff.enabled=true) is enabled.
   parameters:
     CaseId:
       in: path
@@ -303,15 +483,60 @@ components:
           schema:
             $ref: '#/components/schemas/Case'
     CaseUnauthorized:
-      description: Missing or invalid bearer credential, or the local API is disabled
+      description: >
+        Missing, invalid, or expired staff session cookie (when proofflow.staff.enabled=true),
+        or missing/invalid bearer credential (when staff mode is disabled).
+        In staff mode, bearer credentials are rejected with 401.
       headers:
         WWW-Authenticate:
+          description: Present with value "Bearer" only when staff session mode is disabled
           schema:
             type: string
             const: Bearer
+    StaffUnauthorized:
+      description: Missing, expired, disabled, or revoked staff session cookie (no WWW-Authenticate header)
+    StaffCsrfForbidden:
+      description: Missing or invalid CSRF token in staff session mode
+    StaffDisabled:
+      description: Staff session endpoints are not registered when proofflow.staff.enabled=false
     CaseNotFound:
       description: Case does not exist in the authenticated tenant
   schemas:
+    CsrfToken:
+      type: object
+      additionalProperties: false
+      required: [headerName, parameterName, token]
+      properties:
+        headerName:
+          type: string
+        parameterName:
+          type: string
+        token:
+          type: string
+    StaffIdentity:
+      type: object
+      additionalProperties: false
+      required: [tenantId, actorId]
+      properties:
+        tenantId:
+          type: string
+        actorId:
+          type: string
+    ProblemDetail:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
     CaseEvidence:
       type: object
       required: [id, caseId, filename, contentType, sizeBytes, uploadedAt, uploadedBy]
