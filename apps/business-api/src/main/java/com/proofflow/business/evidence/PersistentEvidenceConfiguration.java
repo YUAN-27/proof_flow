@@ -1,14 +1,14 @@
 package com.proofflow.business.evidence;
 
+import com.proofflow.business.db.DatabaseAccessException;
+import com.proofflow.business.db.DatabaseService;
 import io.minio.MinioClient;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 
-import javax.sql.DataSource;
-import java.sql.SQLException;
+import java.util.List;
 
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "proofflow.evidence.persistence", havingValue = "true")
@@ -25,16 +25,23 @@ class PersistentEvidenceConfiguration {
     }
 
     @Bean
-    EvidenceRepository persistentEvidenceRepository(@Qualifier("caseMySqlDataSource") DataSource dataSource,
-                                                    MinioClient evidenceMinioClient, Environment environment) {
-        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
-            statement.execute("SELECT 1 FROM case_evidence LIMIT 0");
-        } catch (SQLException error) {
-            throw new IllegalStateException("Could not open the evidence metadata table. Apply the V002 migration.", error);
+    EvidenceRepository persistentEvidenceRepository(DatabaseService database,
+                                                    MinioClient evidenceMinioClient,
+                                                    Environment environment) {
+        try {
+            database.verifyTableColumns("case_evidence", List.of(
+                "tenant_id", "case_id", "evidence_id", "filename", "content_type",
+                "size_bytes", "uploaded_at", "uploaded_by", "object_key"
+            ));
+        } catch (DatabaseAccessException error) {
+            throw new IllegalStateException(
+                "Could not open the evidence metadata table. Apply the V002 migration.",
+                error.getCause() != null ? error.getCause() : error
+            );
         }
         var objects = new MinioEvidenceObjectStore(evidenceMinioClient,
             environment.getProperty("proofflow.evidence.minio.bucket", "proofflow-evidence"));
         objects.ensureBucket();
-        return new PersistentEvidenceRepository(new MySqlEvidenceMetadataRepository(dataSource), objects);
+        return new PersistentEvidenceRepository(new MySqlEvidenceMetadataRepository(database), objects);
     }
 }

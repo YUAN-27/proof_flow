@@ -5,13 +5,14 @@ import com.proofflow.business.cases.CaseService.CaseSnapshot;
 import com.proofflow.business.cases.CaseService.Operation;
 import com.proofflow.business.cases.CaseService.Status;
 import com.proofflow.business.cases.MySqlCaseRepository;
+import com.proofflow.business.db.CloseableDatabaseService;
+import com.proofflow.business.db.DatabaseService;
 import com.proofflow.business.evidence.MySqlEvidenceMetadataRepository.Entry;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.springframework.boot.jdbc.DataSourceBuilder;
 
-import javax.sql.DataSource;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -27,19 +28,26 @@ class MySqlEvidenceMetadataRepositoryTest {
     private static final UUID SECOND = new UUID(0, 2);
 
     private final UUID caseId = UUID.randomUUID();
+    private CloseableDatabaseService database;
     private MySqlCaseRepository cases;
     private MySqlEvidenceMetadataRepository evidence;
 
     @BeforeEach
-    void connect() throws ClassNotFoundException {
-        DataSource dataSource = DataSourceBuilder.create()
-            .type(Class.forName("com.mysql.cj.jdbc.MysqlDataSource").asSubclass(DataSource.class))
-            .url(System.getenv("PROOF_FLOW_TEST_MYSQL_URL"))
-            .username(System.getenv("PROOF_FLOW_TEST_MYSQL_USER"))
-            .password(System.getenv("PROOF_FLOW_TEST_MYSQL_PASSWORD"))
-            .build();
-        cases = new MySqlCaseRepository(dataSource);
-        evidence = new MySqlEvidenceMetadataRepository(dataSource);
+    void connect() {
+        database = DatabaseService.fromMySql(
+            System.getenv("PROOF_FLOW_TEST_MYSQL_URL"),
+            System.getenv("PROOF_FLOW_TEST_MYSQL_USER"),
+            System.getenv("PROOF_FLOW_TEST_MYSQL_PASSWORD")
+        );
+        cases = new MySqlCaseRepository(database);
+        evidence = new MySqlEvidenceMetadataRepository(database);
+    }
+
+    @AfterEach
+    void closeDatabase() {
+        if (database != null) {
+            database.close();
+        }
     }
 
     @Test
