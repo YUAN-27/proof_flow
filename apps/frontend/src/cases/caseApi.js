@@ -52,8 +52,9 @@ export function readCase(token, id) {
   return request(`/${encodeURIComponent(id)}`, token)
 }
 
-export function listCases(credential, { status, query, offset, signal }) {
+export function listCases(credential, { status, query, limit, offset, signal }) {
   const params = new URLSearchParams({ q: query, offset })
+  if (limit !== undefined) params.set('limit', limit)
   if (status) params.set('status', status)
   return request(`?${params}`, credential, { signal })
 }

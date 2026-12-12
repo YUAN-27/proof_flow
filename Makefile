@@ -17,7 +17,7 @@ UV ?= uv
 PYTHON ?= python
 MVN_OPTS ?= -Dmaven.wagon.http.retryHandler.count=5
 
-.PHONY: all help config build up stop dev test test-backend test-frontend test-agent test-integration test-case-integration test-evidence-integration
+.PHONY: all help config build up stop dev test test-backend test-frontend test-agent test-integration test-case-integration test-evidence-integration test-staff-integration
 
 all: build
 
@@ -64,3 +64,6 @@ test-case-integration:
 
 test-evidence-integration:
 	$(NODE) tests/integration/evidence_persistence.mjs
+
+test-staff-integration:
+	$(PYTHON) tests/integration/staff_smoke.py
