@@ -1,9 +1,11 @@
 package com.proofflow.business.cases;
 
+import com.proofflow.business.db.CloseableDatabaseService;
+import com.proofflow.business.db.DatabaseService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
-import javax.sql.DataSource;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -11,7 +13,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @EnabledIfEnvironmentVariable(named = "PROOF_FLOW_TEST_MYSQL_URL", matches = "jdbc:mysql:.+")
 class MySqlStaffAccountRepositoryTest {
-    private final MySqlStaffAccountRepository accounts = new MySqlStaffAccountRepository(dataSource());
+    private final CloseableDatabaseService database = DatabaseService.fromMySql(
+        System.getenv("PROOF_FLOW_TEST_MYSQL_URL"),
+        System.getenv("PROOF_FLOW_TEST_MYSQL_USER"),
+        System.getenv("PROOF_FLOW_TEST_MYSQL_PASSWORD")
+    );
+    private final MySqlStaffAccountRepository accounts = new MySqlStaffAccountRepository(database);
+
+    @AfterEach
+    void closeDatabase() {
+        database.close();
+    }
 
     @Test
     void verifiesTheStaffSchemaIsReady() {
@@ -92,18 +104,5 @@ class MySqlStaffAccountRepositoryTest {
 
     private static String unique(String prefix) {
         return prefix + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
-    }
-
-    private static DataSource dataSource() {
-        try {
-            Class<?> type = Class.forName("com.mysql.cj.jdbc.MysqlDataSource");
-            var dataSource = (DataSource) type.getConstructor().newInstance();
-            type.getMethod("setURL", String.class).invoke(dataSource, System.getenv("PROOF_FLOW_TEST_MYSQL_URL"));
-            type.getMethod("setUser", String.class).invoke(dataSource, System.getenv("PROOF_FLOW_TEST_MYSQL_USER"));
-            type.getMethod("setPassword", String.class).invoke(dataSource, System.getenv("PROOF_FLOW_TEST_MYSQL_PASSWORD"));
-            return dataSource;
-        } catch (ReflectiveOperationException error) {
-            throw new IllegalStateException("Add MySQL Connector/J to the test classpath", error);
-        }
     }
 }

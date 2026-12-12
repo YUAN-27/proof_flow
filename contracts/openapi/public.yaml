@@ -21,11 +21,273 @@ paths:
                     const: business-api
                   status:
                     const: ok
+  /internal/v1/investigation-runs/{runId}/case:
+    x-internal: true
+    parameters:
+      - $ref: '#/components/parameters/AgentToolRunId'
+    get:
+      operationId: agentGetCase
+      summary: Read the case assigned to this run
+      security:
+        - agentToolBearer: []
+      responses:
+        '200':
+          description: Case snapshot and the evidence-set version pinned by the run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentToolCase'
+        '400':
+          $ref: '#/components/responses/AgentToolBadRequest'
+        '401':
+          $ref: '#/components/responses/AgentToolUnauthorized'
+        '403':
+          $ref: '#/components/responses/AgentToolForbidden'
+        '404':
+          $ref: '#/components/responses/AgentToolRunNotFound'
+        '503':
+          $ref: '#/components/responses/AgentToolUnavailable'
+  /internal/v1/investigation-runs/{runId}/evidence:
+    x-internal: true
+    parameters:
+      - $ref: '#/components/parameters/AgentToolRunId'
+    get:
+      operationId: agentListEvidence
+      summary: List readable evidence versions in the run's pinned snapshot
+      description: >
+        Each source attachment appears at most once with the published version selected
+        by the snapshot. Listings contain metadata. Read a version to obtain its text.
+      security:
+        - agentToolBearer: []
+      responses:
+        '200':
+          description: Metadata for the evidence versions available to this run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentToolEvidenceList'
+        '400':
+          $ref: '#/components/responses/AgentToolBadRequest'
+        '401':
+          $ref: '#/components/responses/AgentToolUnauthorized'
+        '403':
+          $ref: '#/components/responses/AgentToolForbidden'
+        '404':
+          $ref: '#/components/responses/AgentToolRunNotFound'
+        '503':
+          $ref: '#/components/responses/AgentToolUnavailable'
+  /internal/v1/investigation-runs/{runId}/evidence/{evidenceId}/versions/{version}:
+    x-internal: true
+    parameters:
+      - $ref: '#/components/parameters/AgentToolRunId'
+      - name: evidenceId
+        in: path
+        required: true
+        description: Stable ID of the source attachment
+        schema: {type: string, format: uuid}
+      - name: version
+        in: path
+        required: true
+        description: Version of the extracted evidence for this attachment
+        schema: {type: integer, format: int64, minimum: 1}
+    get:
+      operationId: agentReadEvidence
+      summary: Read extracted text for the exact evidence version
+      description: The pair of evidence ID and version must be present in the run's pinned snapshot.
+      security:
+        - agentToolBearer: []
+      responses:
+        '200':
+          description: Extracted text and identity of the version read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentToolEvidenceText'
+        '400':
+          $ref: '#/components/responses/AgentToolBadRequest'
+        '401':
+          $ref: '#/components/responses/AgentToolUnauthorized'
+        '403':
+          $ref: '#/components/responses/AgentToolForbidden'
+        '404':
+          description: Run outside the caller's scope or exact evidence version absent from the run snapshot
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/AgentToolProblem'
+                  - properties:
+                      code: {enum: [RUN_NOT_FOUND, EVIDENCE_VERSION_NOT_FOUND]}
+        '503':
+          $ref: '#/components/responses/AgentToolUnavailable'
+  /internal/v1/investigation-runs/{runId}/evidence-requests:
+    x-internal: true
+    parameters:
+      - $ref: '#/components/parameters/AgentToolRunId'
+    post:
+      operationId: agentRequestEvidence
+      summary: Record a proposed evidence request for staff review
+      description: >
+        Java stores the proposal for the run and audits the service actor.
+        New proposals are accepted while the run is RUNNING. Replaying an accepted
+        payload with the same key in the same run returns the original receipt,
+        regardless of a subsequent run status change.
+      security:
+        - agentToolBearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentToolEvidenceRequest'
+      responses:
+        '201':
+          description: Evidence request recorded for staff review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentToolEvidenceRequestReceipt'
+        '200':
+          description: Receipt for a previously accepted request with the same run, key, and payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentToolEvidenceRequestReceipt'
+        '400':
+          $ref: '#/components/responses/AgentToolBadRequest'
+        '401':
+          $ref: '#/components/responses/AgentToolUnauthorized'
+        '403':
+          $ref: '#/components/responses/AgentToolForbidden'
+        '404':
+          $ref: '#/components/responses/AgentToolRunNotFound'
+        '409':
+          description: The key was used for a different payload or the run is no longer accepting new proposals
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/AgentToolProblem'
+                  - properties:
+                      code: {enum: [IDEMPOTENCY_CONFLICT, RUN_NOT_WRITABLE]}
+        '503':
+          $ref: '#/components/responses/AgentToolUnavailable'
+  /api/v1/staff/csrf:
+    get:
+      operationId: getStaffCsrf
+      summary: Issue or return the CSRF token for staff session forms and writes
+      description: >
+        Registered only when proofflow.staff.enabled=true (returns 404 when disabled).
+        Issues a session cookie if needed and returns the token required on staff login, logout, and write requests.
+      responses:
+        '200':
+          description: Current CSRF token metadata
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfToken'
+        '404':
+          $ref: '#/components/responses/StaffDisabled'
+  /api/v1/staff/login:
+    post:
+      operationId: loginStaff
+      summary: Sign in to a staff session with username and password
+      description: >
+        Registered only when proofflow.staff.enabled=true. Requires the session cookie and CSRF token
+        from GET /api/v1/staff/csrf (via the headerName header or parameterName form field).
+        After a 204 response, fetch GET /api/v1/staff/csrf again before write requests because login rotates the CSRF token.
+      security:
+        - staffSession: []
+          staffCsrf: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+                password:
+                  type: string
+                  format: password
+                  minLength: 1
+      responses:
+        '204':
+          description: Staff session established
+        '401':
+          description: Invalid credentials, disabled account, or unknown username
+        '403':
+          $ref: '#/components/responses/StaffCsrfForbidden'
+        '404':
+          $ref: '#/components/responses/StaffDisabled'
+  /api/v1/staff/me:
+    get:
+      operationId: getStaffMe
+      summary: Return the tenant and actor identity for the active staff session
+      description: >
+        Registered only when proofflow.staff.enabled=true.
+        Only staff session cookies are accepted; bearer credentials are rejected.
+      security:
+        - staffSession: []
+      responses:
+        '200':
+          description: Authenticated staff actor context
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffIdentity'
+        '401':
+          $ref: '#/components/responses/StaffUnauthorized'
+        '404':
+          $ref: '#/components/responses/StaffDisabled'
+        '503':
+          description: Staff account store is unavailable during session revalidation
+  /api/v1/staff/logout:
+    post:
+      operationId: logoutStaff
+      summary: Invalidate the current staff session
+      description: >
+        Registered only when proofflow.staff.enabled=true.
+        Requires the session cookie and CSRF token from GET /api/v1/staff/csrf.
+      security:
+        - staffSession: []
+          staffCsrf: []
+      responses:
+        '204':
+          description: Staff session invalidated
+        '403':
+          $ref: '#/components/responses/StaffCsrfForbidden'
+        '404':
+          $ref: '#/components/responses/StaffDisabled'
   /api/v1/cases:
     get:
       operationId: listCases
       summary: List cases in the authenticated tenant, newest first
+      description: >
+        Accepts a staff session cookie when proofflow.staff.enabled=true, or a local integration
+        bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
         - caseBearer: []
       parameters:
         - name: status
@@ -34,8 +296,14 @@ paths:
             $ref: '#/components/schemas/CaseStatus'
         - name: q
           in: query
-          description: Literal substring of the title or case ID, ignoring case
-          schema: {type: string, maxLength: 200}
+          description: >
+            Literal substring of the title or case ID, ignoring case.
+            Leading and trailing whitespace is trimmed (String.strip()) before matching.
+          # Server enforces q.length() <= 200 in UTF-16 code units (prior to trimming), not Unicode code points.
+          schema:
+            type: string
+            maxLength: 200
+            description: Maximum 200 UTF-16 code units (Java String.length()), checked before trimming whitespace.
         - name: limit
           in: query
           schema: {type: integer, minimum: 1, maximum: 100, default: 25}
@@ -57,13 +325,18 @@ paths:
                       $ref: '#/components/schemas/Case'
                   hasMore: {type: boolean}
         '400':
-          description: Invalid filters or pagination
+          description: Invalid filters or pagination (including q exceeding 200 UTF-16 code units)
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
     post:
       operationId: createCase
       summary: Create a case with status OPEN and version 1
+      description: >
+        Accepts a staff session cookie with a CSRF header when proofflow.staff.enabled=true,
+        or a local integration bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
+          staffCsrf: []
         - caseBearer: []
       requestBody:
         required: true
@@ -98,13 +371,19 @@ paths:
           description: Invalid JSON or missing or invalid title
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
+        '403':
+          $ref: '#/components/responses/StaffCsrfForbidden'
   /api/v1/cases/{caseId}:
     parameters:
       - $ref: '#/components/parameters/CaseId'
     get:
       operationId: getCase
       summary: Read a case in the authenticated tenant
+      description: >
+        Accepts a staff session cookie when proofflow.staff.enabled=true, or a local integration
+        bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
         - caseBearer: []
       responses:
         '200':
@@ -121,7 +400,11 @@ paths:
     get:
       operationId: getCaseAudit
       summary: Read case history in version order
+      description: >
+        Accepts a staff session cookie when proofflow.staff.enabled=true, or a local integration
+        bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
         - caseBearer: []
       responses:
         '200':
@@ -144,6 +427,8 @@ paths:
                         - type: 'null'
                     status:
                       $ref: '#/components/schemas/CaseStatus'
+        '400':
+          description: Invalid case identifier
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
         '404':
@@ -154,7 +439,12 @@ paths:
     patch:
       operationId: updateCaseStatus
       summary: Update the status using the current version
+      description: >
+        Accepts a staff session cookie with a CSRF header when proofflow.staff.enabled=true,
+        or a local integration bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
+          staffCsrf: []
         - caseBearer: []
       requestBody:
         required: true
@@ -177,26 +467,45 @@ paths:
           description: Invalid case identifier, JSON, version, or status
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
+        '403':
+          $ref: '#/components/responses/StaffCsrfForbidden'
         '404':
-          $ref: '#/components/responses/CaseNotFound'
+          description: Case does not exist in the authenticated tenant
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ProblemDetail'
+                  - type: object
+                    required: [code]
+                    properties:
+                      code:
+                        type: string
+                        enum: [NOT_FOUND]
         '409':
           description: Stale version or invalid status transition
           content:
             application/problem+json:
               schema:
-                type: object
-                required: [code]
-                properties:
-                  code:
-                    type: string
-                    enum: [VERSION_CONFLICT, INVALID_STATUS_TRANSITION]
+                allOf:
+                  - $ref: '#/components/schemas/ProblemDetail'
+                  - type: object
+                    required: [code]
+                    properties:
+                      code:
+                        type: string
+                        enum: [VERSION_CONFLICT, INVALID_STATUS_TRANSITION]
   /api/v1/cases/{caseId}/evidence:
     parameters:
       - $ref: '#/components/parameters/CaseId'
     get:
       operationId: listCaseEvidence
       summary: List evidence metadata for a case
+      description: >
+        Accepts a staff session cookie when proofflow.staff.enabled=true, or a local integration
+        bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
         - caseBearer: []
       responses:
         '200':
@@ -207,16 +516,23 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/CaseEvidence'
+        '400':
+          description: Invalid case identifier
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
         '404':
-          $ref: '#/components/responses/CaseNotFound'
+          description: Case does not exist in the authenticated tenant, or evidence endpoints are disabled
         '503':
           description: Evidence metadata storage is unavailable
     post:
       operationId: uploadCaseEvidence
       summary: Upload one PDF, PNG or JPEG up to 10 MiB
+      description: >
+        Accepts a staff session cookie with a CSRF header when proofflow.staff.enabled=true,
+        or a local integration bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
+          staffCsrf: []
         - caseBearer: []
       requestBody:
         required: true
@@ -245,8 +561,10 @@ paths:
           description: Missing file, empty file, or invalid filename or case identifier
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
+        '403':
+          $ref: '#/components/responses/StaffCsrfForbidden'
         '404':
-          $ref: '#/components/responses/CaseNotFound'
+          description: Case does not exist in the authenticated tenant, or evidence endpoints are disabled
         '413':
           description: File or multipart request exceeds the upload limit
         '415':
@@ -265,7 +583,11 @@ paths:
     get:
       operationId: downloadCaseEvidence
       summary: Download the original file as an attachment
+      description: >
+        Accepts a staff session cookie when proofflow.staff.enabled=true, or a local integration
+        bearer token when staff mode is disabled. In staff mode, bearer credentials are rejected with 401.
       security:
+        - staffSession: []
         - caseBearer: []
       responses:
         '200':
@@ -275,19 +597,235 @@ paths:
               schema:
                 type: string
                 format: binary
+        '400':
+          description: Invalid case or evidence identifier
         '401':
           $ref: '#/components/responses/CaseUnauthorized'
         '404':
-          description: The case or attachment does not exist in the authenticated tenant
+          description: The case or attachment does not exist in the authenticated tenant, or evidence endpoints are disabled
         '503':
           description: Evidence metadata or file storage is unavailable
+  /api/v1/cases/{caseId}/investigation-runs:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    get:
+      operationId: listInvestigationRuns
+      summary: List investigation runs for a case, newest first
+      security:
+        - staffSession: []
+        - caseBearer: []
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 1000000, default: 0}
+      responses:
+        '200':
+          description: A page ordered by creation time and then run ID, both descending
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationRunPage'
+        '400':
+          $ref: '#/components/responses/InvestigationBadRequest'
+        '401':
+          $ref: '#/components/responses/InvestigationUnauthorized'
+        '404':
+          $ref: '#/components/responses/InvestigationNotFound'
+        '503':
+          $ref: '#/components/responses/InvestigationUnavailable'
+    post:
+      operationId: createInvestigationRun
+      summary: Queue an investigation against the current evidence set
+      description: >
+        The server captures the current evidence-set version on first acceptance.
+        Reusing the same idempotency key for the same case within the tenant returns the same run.
+        Staff session requests must send the CSRF header returned by GET /api/v1/staff/csrf.
+      security:
+        - staffSession: []
+        - caseBearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '202':
+          description: Investigation accepted or previously accepted with the same key
+          headers:
+            Location:
+              description: URL of the investigation run
+              schema: {type: string, format: uri-reference}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationRun'
+        '400':
+          $ref: '#/components/responses/InvestigationBadRequest'
+        '401':
+          $ref: '#/components/responses/InvestigationUnauthorized'
+        '403':
+          $ref: '#/components/responses/InvestigationForbidden'
+        '404':
+          $ref: '#/components/responses/InvestigationNotFound'
+        '503':
+          $ref: '#/components/responses/InvestigationUnavailable'
+  /api/v1/cases/{caseId}/investigation-runs/{runId}:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+      - $ref: '#/components/parameters/InvestigationRunId'
+    get:
+      operationId: getInvestigationRun
+      summary: Read an investigation run and its status
+      security:
+        - staffSession: []
+        - caseBearer: []
+      responses:
+        '200':
+          description: Investigation run snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationRun'
+        '400':
+          $ref: '#/components/responses/InvestigationBadRequest'
+        '401':
+          $ref: '#/components/responses/InvestigationUnauthorized'
+        '404':
+          $ref: '#/components/responses/InvestigationNotFound'
+        '503':
+          $ref: '#/components/responses/InvestigationUnavailable'
+  /api/v1/cases/{caseId}/investigation-runs/{runId}/report:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+      - $ref: '#/components/parameters/InvestigationRunId'
+    get:
+      operationId: getInvestigationReport
+      summary: Read the current report for an investigation run
+      security:
+        - staffSession: []
+        - caseBearer: []
+      responses:
+        '200':
+          description: Published investigation report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationReport'
+        '400':
+          $ref: '#/components/responses/InvestigationBadRequest'
+        '401':
+          $ref: '#/components/responses/InvestigationUnauthorized'
+        '404':
+          $ref: '#/components/responses/InvestigationNotFound'
+        '409':
+          $ref: '#/components/responses/InvestigationReportNotReady'
+        '503':
+          $ref: '#/components/responses/InvestigationUnavailable'
+  /api/v1/cases/{caseId}/investigation-runs/{runId}/review:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+      - $ref: '#/components/parameters/InvestigationRunId'
+    get:
+      operationId: getInvestigationReview
+      summary: Read the review for the current report version
+      security:
+        - staffSession: []
+        - caseBearer: []
+      responses:
+        '200':
+          description: Review snapshot, including a pending review for a newly published report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationReview'
+        '400':
+          $ref: '#/components/responses/InvestigationBadRequest'
+        '401':
+          $ref: '#/components/responses/InvestigationUnauthorized'
+        '404':
+          $ref: '#/components/responses/InvestigationNotFound'
+        '409':
+          $ref: '#/components/responses/InvestigationReportNotReady'
+        '503':
+          $ref: '#/components/responses/InvestigationUnavailable'
+    put:
+      operationId: decideInvestigationReview
+      summary: Record a human review decision for the current report version
+      description: >
+        Only a pending review accepts a decision. The server checks both versions and
+        records the authenticated actor. Use the case status API to change the case lifecycle.
+        Staff session requests must send the CSRF header returned by GET /api/v1/staff/csrf.
+      security:
+        - staffSession: []
+        - caseBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvestigationReviewDecision'
+      responses:
+        '200':
+          description: Recorded review decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationReview'
+        '400':
+          $ref: '#/components/responses/InvestigationBadRequest'
+        '401':
+          $ref: '#/components/responses/InvestigationUnauthorized'
+        '403':
+          $ref: '#/components/responses/InvestigationForbidden'
+        '404':
+          $ref: '#/components/responses/InvestigationNotFound'
+        '409':
+          description: No published report, a stale report or review version, or a review already decided
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/InvestigationProblem'
+                  - properties:
+                      code:
+                        enum: [REPORT_NOT_READY, VERSION_CONFLICT, REVIEW_ALREADY_DECIDED]
+        '503':
+          $ref: '#/components/responses/InvestigationUnavailable'
 components:
   securitySchemes:
+    agentToolBearer:
+      type: http
+      scheme: bearer
+      description: >
+        Agent-service credential for the Java backend network. Java resolves the
+        service identity, tenant, allowed operations, and run access from server-side
+        authorization. These routes are outside the frontend proxy's /api/v1/ prefix.
     caseBearer:
       type: http
       scheme: bearer
-      description: Opt-in local integration credential configured on the server
+      description: >
+        Opt-in local integration credential configured on the server.
+        Rejected with 401 when staff session mode (proofflow.staff.enabled=true) is enabled.
+    staffSession:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: HttpOnly session cookie issued by POST /api/v1/staff/login when proofflow.staff.enabled=true
+    staffCsrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-TOKEN
+      description: Synchronizer CSRF token returned by GET /api/v1/staff/csrf (headerName may be checked dynamically)
   parameters:
+    AgentToolRunId:
+      in: path
+      name: runId
+      required: true
+      description: ID of the investigation run in the caller's authorized tenant and run scope
+      schema: {type: string, format: uuid}
     CaseId:
       in: path
       name: caseId
@@ -295,7 +833,60 @@ components:
       schema:
         type: string
         format: uuid
+    InvestigationRunId:
+      in: path
+      name: runId
+      required: true
+      schema: {type: string, format: uuid}
   responses:
+    AgentToolBadRequest:
+      description: Invalid identifier, version, idempotency key, or request body
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/AgentToolProblem'
+              - properties:
+                  code: {const: INVALID_REQUEST}
+    AgentToolUnauthorized:
+      description: Missing, invalid, or expired service credential
+      headers:
+        WWW-Authenticate:
+          schema: {type: string, const: Bearer}
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/AgentToolProblem'
+              - properties:
+                  code: {const: UNAUTHENTICATED}
+    AgentToolForbidden:
+      description: The authenticated service is denied this tool operation
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/AgentToolProblem'
+              - properties:
+                  code: {const: TOOL_FORBIDDEN}
+    AgentToolRunNotFound:
+      description: The investigation run is absent or outside the authorized tenant and run scope
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/AgentToolProblem'
+              - properties:
+                  code: {const: RUN_NOT_FOUND}
+    AgentToolUnavailable:
+      description: Temporary Java service or storage failure
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/AgentToolProblem'
+              - properties:
+                  code: {const: TOOL_UNAVAILABLE}
     CaseFound:
       description: Case snapshot
       content:
@@ -303,15 +894,293 @@ components:
           schema:
             $ref: '#/components/schemas/Case'
     CaseUnauthorized:
-      description: Missing or invalid bearer credential, or the local API is disabled
+      description: >
+        Missing, invalid, or expired staff session cookie (when proofflow.staff.enabled=true),
+        or missing/invalid bearer credential (when staff mode is disabled).
+        In staff mode, bearer credentials are rejected with 401.
       headers:
         WWW-Authenticate:
+          description: Present with value "Bearer" only when staff session mode is disabled
           schema:
             type: string
             const: Bearer
+    StaffUnauthorized:
+      description: Missing, expired, disabled, or revoked staff session cookie (no WWW-Authenticate header)
+    StaffCsrfForbidden:
+      description: Missing or invalid CSRF token in staff session mode
+    StaffDisabled:
+      description: Staff session endpoints are not registered when proofflow.staff.enabled=false
     CaseNotFound:
       description: Case does not exist in the authenticated tenant
+    InvestigationBadRequest:
+      description: Invalid identifier, pagination, idempotency key, or request body
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/InvestigationProblem'
+              - properties:
+                  code: {const: INVALID_REQUEST}
+    InvestigationUnauthorized:
+      description: Missing, invalid, or expired credential for the configured authentication mode
+      headers:
+        WWW-Authenticate:
+          description: Bearer challenge in local integration mode
+          schema: {type: string, const: Bearer}
+    InvestigationForbidden:
+      description: Staff session write denied, including a missing or invalid CSRF token
+    InvestigationNotFound:
+      description: The case or run does not exist within the authenticated tenant and case scope
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/InvestigationProblem'
+              - properties:
+                  code: {enum: [CASE_NOT_FOUND, RUN_NOT_FOUND]}
+    InvestigationReportNotReady:
+      description: The run has no published report
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/InvestigationProblem'
+              - properties:
+                  code: {const: REPORT_NOT_READY}
+    InvestigationUnavailable:
+      description: Investigation persistence is temporarily unavailable
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/InvestigationProblem'
+              - properties:
+                  code: {const: STORAGE_UNAVAILABLE}
   schemas:
+    InvestigationRunStatus:
+      type: string
+      enum: [QUEUED, RUNNING, SUCCEEDED, FAILED]
+    InvestigationRunErrorCode:
+      type: string
+      enum: [TOOL_ERROR, VERIFICATION_FAILED, INTERNAL_ERROR]
+    InvestigationRun:
+      type: object
+      additionalProperties: false
+      required: [id, caseId, evidenceSetVersion, status, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        caseId: {type: string, format: uuid}
+        evidenceSetVersion:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Case evidence-set snapshot captured on acceptance. Zero denotes an empty set.
+        status:
+          $ref: '#/components/schemas/InvestigationRunStatus'
+        createdAt: {type: string, format: date-time}
+        errorCode:
+          $ref: '#/components/schemas/InvestigationRunErrorCode'
+      if:
+        properties:
+          status: {const: FAILED}
+      then:
+        required: [errorCode]
+      else:
+        not:
+          required: [errorCode]
+    InvestigationRunPage:
+      type: object
+      additionalProperties: false
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvestigationRun'
+        hasMore: {type: boolean}
+    EvidenceCitation:
+      type: object
+      additionalProperties: false
+      required: [evidenceId, version]
+      properties:
+        evidenceId:
+          type: string
+          format: uuid
+          description: Stable ID of the source attachment
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Exact extracted evidence version read by the run
+    Claim:
+      type: object
+      additionalProperties: false
+      required: [text, citations]
+      properties:
+        text: {type: string, minLength: 1}
+        citations:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/EvidenceCitation'
+    Gap:
+      type: object
+      additionalProperties: false
+      required: [id, description]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier unique within the report
+        description: {type: string, minLength: 1}
+    RequestEvidenceAction:
+      type: object
+      additionalProperties: false
+      required: [type, gapId, description]
+      properties:
+        type: {type: string, const: request_evidence}
+        gapId:
+          type: string
+          minLength: 1
+          description: ID of a gap in the same report
+        description:
+          type: string
+          minLength: 1
+          description: Evidence request proposed for staff review
+    InvestigationReport:
+      type: object
+      additionalProperties: false
+      required: [runId, version, claims, gaps, actions]
+      properties:
+        runId: {type: string, format: uuid}
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Revision of the report within the run
+        claims:
+          type: array
+          items:
+            $ref: '#/components/schemas/Claim'
+        gaps:
+          type: array
+          items:
+            $ref: '#/components/schemas/Gap'
+        actions:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequestEvidenceAction'
+      examples:
+        - runId: 7f3659dd-2b81-4411-8337-a738a7462c32
+          version: 1
+          claims:
+            - text: The order records serial number SN123.
+              citations:
+                - evidenceId: 9dfa69de-459d-4170-a452-6ee0948403f1
+                  version: 1
+          gaps:
+            - id: delivered-serial
+              description: Readable serial number of the delivered unit
+          actions:
+            - type: request_evidence
+              gapId: delivered-serial
+              description: Request a clear photo of the device label.
+    InvestigationReviewDecision:
+      type: object
+      additionalProperties: false
+      required: [reportVersion, expectedVersion, decision]
+      properties:
+        reportVersion: {type: integer, format: int64, minimum: 1}
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Review version read by the caller
+        decision:
+          type: string
+          enum: [APPROVED, CHANGES_REQUESTED]
+        note: {type: string, minLength: 1, maxLength: 2000}
+    InvestigationReview:
+      type: object
+      additionalProperties: false
+      required: [runId, reportVersion, version, status]
+      properties:
+        runId: {type: string, format: uuid}
+        reportVersion: {type: integer, format: int64, minimum: 1}
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Pending reviews start at version 1 and advance when decided
+        status:
+          type: string
+          enum: [PENDING, APPROVED, CHANGES_REQUESTED]
+        reviewedBy: {type: string, minLength: 1}
+        reviewedAt: {type: string, format: date-time}
+        note: {type: string, minLength: 1, maxLength: 2000}
+      if:
+        properties:
+          status: {const: PENDING}
+      then:
+        not:
+          anyOf:
+            - required: [reviewedBy]
+            - required: [reviewedAt]
+            - required: [note]
+      else:
+        required: [reviewedBy, reviewedAt]
+    InvestigationProblem:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum:
+            - INVALID_REQUEST
+            - CASE_NOT_FOUND
+            - RUN_NOT_FOUND
+            - REPORT_NOT_READY
+            - VERSION_CONFLICT
+            - REVIEW_ALREADY_DECIDED
+            - STORAGE_UNAVAILABLE
+        title: {type: string}
+        detail: {type: string}
+    CsrfToken:
+      type: object
+      additionalProperties: false
+      required: [headerName, parameterName, token]
+      properties:
+        headerName:
+          type: string
+        parameterName:
+          type: string
+        token:
+          type: string
+    StaffIdentity:
+      type: object
+      additionalProperties: false
+      required: [tenantId, actorId]
+      properties:
+        tenantId:
+          type: string
+        actorId:
+          type: string
+    ProblemDetail:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
     CaseEvidence:
       type: object
       required: [id, caseId, filename, contentType, sizeBytes, uploadedAt, uploadedBy]
@@ -359,3 +1228,112 @@ components:
           type: integer
           format: int64
           minimum: 1
+    AgentToolEvidenceSetVersion:
+      type: integer
+      format: int64
+      minimum: 0
+      description: >
+        Per-case evidence-set revision pinned at run creation. Zero denotes an empty
+        snapshot. This is the counter carried by evidence.ready payload.evidence_set_version.
+        The event envelope aggregate_version tracks the aggregate stream separately.
+    AgentToolCase:
+      type: object
+      additionalProperties: false
+      required: [case, evidenceSetVersion]
+      properties:
+        case:
+          $ref: '#/components/schemas/Case'
+        evidenceSetVersion:
+          $ref: '#/components/schemas/AgentToolEvidenceSetVersion'
+      examples:
+        - case:
+            id: cb9d71c5-81da-41c5-905b-b8b868e6be65
+            title: Unreadable device serial number
+            status: IN_REVIEW
+            version: 2
+          evidenceSetVersion: 1
+    AgentToolEvidenceVersion:
+      type: object
+      additionalProperties: false
+      required: [evidenceId, version, evidenceVersionId, filename]
+      properties:
+        evidenceId:
+          type: string
+          format: uuid
+          description: Stable ID of the source attachment
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Extraction revision within the attachment, used together with evidenceId as a citation
+        evidenceVersionId:
+          type: string
+          format: uuid
+          description: ID of the extracted revision, carried by evidence.ready payload.evidence_version_id
+        filename: {type: string, minLength: 1}
+    AgentToolEvidenceList:
+      type: object
+      additionalProperties: false
+      required: [evidenceSetVersion, items]
+      properties:
+        evidenceSetVersion:
+          $ref: '#/components/schemas/AgentToolEvidenceSetVersion'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentToolEvidenceVersion'
+    AgentToolEvidenceText:
+      type: object
+      additionalProperties: false
+      required: [evidence, text]
+      properties:
+        evidence:
+          $ref: '#/components/schemas/AgentToolEvidenceVersion'
+        text: {type: string, minLength: 1}
+      examples:
+        - evidence:
+            evidenceId: 9dfa69de-459d-4170-a452-6ee0948403f1
+            version: 1
+            evidenceVersionId: 3665bd39-be71-4426-ac29-38cc0170c76e
+            filename: order.pdf
+          text: The order records serial number SN123.
+    AgentToolEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required: [gapId, description]
+      properties:
+        gapId:
+          type: string
+          minLength: 1
+          description: Run-local identifier of the gap motivating the proposal
+        description:
+          type: string
+          minLength: 1
+          description: Evidence requested to resolve the gap
+      examples:
+        - gapId: delivered-serial
+          description: Request a clear photo of the device label.
+    AgentToolEvidenceRequestReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, const: PENDING_REVIEW}
+    AgentToolProblem:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum:
+            - INVALID_REQUEST
+            - UNAUTHENTICATED
+            - TOOL_FORBIDDEN
+            - RUN_NOT_FOUND
+            - EVIDENCE_VERSION_NOT_FOUND
+            - IDEMPOTENCY_CONFLICT
+            - RUN_NOT_WRITABLE
+            - TOOL_UNAVAILABLE
+        title: {type: string}
+        detail: {type: string}
