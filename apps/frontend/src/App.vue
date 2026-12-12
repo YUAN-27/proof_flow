@@ -35,9 +35,11 @@ onMounted(checkHealth)
   <main class="app-shell">
     <header class="app-header">
       <div class="brand">
-        <h1>ProofFlow</h1>
+        <h1>Proof<span class="brand-join">Flow</span></h1>
+        <span class="brand-divider" aria-hidden="true"></span>
         <span class="brand-sub">Investigator</span>
       </div>
+      <div id="app-header-actions" class="header-actions"></div>
     </header>
     <StaffWorkspace />
     <footer class="app-footer">
@@ -56,7 +58,7 @@ onMounted(checkHealth)
 .app-shell {
   max-width: var(--pf-container-max);
   margin: 0 auto;
-  padding: var(--pf-space-4) var(--pf-space-6) var(--pf-space-8);
+  padding: 0 var(--pf-space-6) var(--pf-space-8);
 }
 
 .app-header {
@@ -64,30 +66,60 @@ onMounted(checkHealth)
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--pf-space-3);
-  padding-bottom: var(--pf-space-3);
+  gap: var(--pf-space-2) var(--pf-space-4);
+  min-height: 3.75rem;
+  padding: var(--pf-space-3) 0;
+  margin-bottom: var(--pf-space-4);
   border-bottom: 1px solid var(--pf-divider-subtle);
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-space-2) var(--pf-space-3);
+  margin-left: auto;
+}
+
+.header-actions:empty {
+  display: none;
 }
 
 .brand {
   display: flex;
-  align-items: baseline;
-  gap: var(--pf-space-2);
+  align-items: center;
+  gap: var(--pf-space-3);
 }
 
 h1 {
-  font-size: var(--pf-text-lg);
+  font-family: var(--pf-font-display);
+  font-size: 1.5rem;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  font-optical-sizing: auto;
+  line-height: 1.15;
+  letter-spacing: -0.005em;
   color: var(--pf-text-primary);
+}
+
+.brand-join {
+  margin-left: 0.055em;
+}
+
+.brand-divider {
+  width: 1px;
+  height: 1rem;
+  background: var(--pf-divider-strong);
+  flex-shrink: 0;
 }
 
 .brand-sub {
   color: var(--pf-text-muted);
+  font-family: var(--pf-font-sans);
   font-size: var(--pf-text-xs);
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
+  padding-top: 0.1rem;
 }
 
 .app-footer {
@@ -118,7 +150,7 @@ h1 {
 .diagnostics summary::before {
   content: '▸';
   display: inline-block;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   line-height: 1;
   transition: transform var(--pf-duration-fast) var(--pf-ease);
 }
@@ -146,7 +178,13 @@ h1 {
 
 @media (max-width: 48rem) {
   .app-shell {
-    padding: var(--pf-space-3) var(--pf-space-4) var(--pf-space-6);
+    padding: 0 var(--pf-space-4) var(--pf-space-6);
+  }
+
+  .app-header {
+    min-height: 3.5rem;
+    padding: 0.65rem 0;
+    margin-bottom: var(--pf-space-3);
   }
 }
 </style>

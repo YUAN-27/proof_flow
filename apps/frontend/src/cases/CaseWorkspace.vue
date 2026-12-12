@@ -22,6 +22,7 @@ const badgeClasses = {
 }
 
 const queue = ref(null)
+const detailSection = ref(null)
 const detailHeading = ref(null)
 const createCasePanel = ref(null)
 const createOpen = ref(false)
@@ -33,16 +34,20 @@ const descriptionExpanded = ref(false)
 const descriptionOverflow = ref(false)
 const selectedInQueue = ref(null)
 const auditCount = ref(null)
+const investigationEnabled = false
 
 const token = ref('')
 const title = ref('')
 const maxTitleBytes = 65535
+const titleWarnBytes = 55000
 const utf8Encoder = new TextEncoder()
 const titleBytes = computed(() => utf8Encoder.encode(title.value.trim()).length)
+const titleNearLimit = computed(() => titleBytes.value >= titleWarnBytes)
 const titleTooLong = computed(() => titleBytes.value > maxTitleBytes)
 const description = ref('')
 const maxDescriptionLength = 2000
-const descriptionTooLong = computed(() => Array.from(description.value).length > maxDescriptionLength)
+const descriptionLength = computed(() => Array.from(description.value).length)
+const descriptionTooLong = computed(() => descriptionLength.value > maxDescriptionLength)
 const queueRevision = ref(0)
 const selected = ref(null)
 const action = ref('')
@@ -101,7 +106,13 @@ function resetSelection() {
 
 async function focusDetails() {
   await nextTick()
-  detailHeading.value?.focus()
+  const isNarrow = window.matchMedia('(max-width: 57.99rem)').matches
+  if (isNarrow && detailSection.value) {
+    detailSection.value.scrollIntoView({ block: 'start', behavior: 'auto' })
+    detailHeading.value?.focus({ preventScroll: true })
+  } else {
+    detailHeading.value?.focus()
+  }
 }
 
 function displayCase(record) {
@@ -202,7 +213,7 @@ function advanceCase() {
         <details ref="createCasePanel" class="create-case-panel" @toggle="onCreateToggle">
           <summary class="create-summary">
             <span class="create-summary-title">+ 新建工单</span>
-            <span class="create-summary-hint" aria-hidden="true">{{ createOpen ? '收起' : '展开' }}</span>
+            <span class="disclosure-chevron" aria-hidden="true">▸</span>
           </summary>
           <form class="create-form" @submit.prevent="submitNewCase">
             <div class="form-field">
@@ -213,11 +224,11 @@ function advanceCase() {
                 type="text"
                 required
                 :disabled="pending"
-                aria-describedby="case-title-limit"
+                :aria-describedby="(titleTooLong || titleNearLimit) ? 'case-title-limit' : undefined"
                 :aria-invalid="titleTooLong || undefined"
               >
-              <p id="case-title-limit" :class="titleTooLong ? 'pf-field-error' : 'pf-muted'" aria-live="polite">
-                {{ titleTooLong ? `工单标题超过上限（${titleBytes}/${maxTitleBytes} 字节），请缩短后提交。` : `最多 ${maxTitleBytes} 字节。` }}
+              <p v-if="titleTooLong || titleNearLimit" id="case-title-limit" :class="titleTooLong ? 'pf-field-error' : 'pf-muted'" aria-live="polite">
+                {{ titleTooLong ? `工单标题超过上限（${titleBytes}/${maxTitleBytes} 字节），请缩短后提交。` : `已接近标题上限（${titleBytes}/${maxTitleBytes} 字节）。` }}
               </p>
             </div>
             <div class="form-field">
@@ -230,8 +241,9 @@ function advanceCase() {
                 aria-describedby="case-description-limit"
                 :aria-invalid="descriptionTooLong || undefined"
               ></textarea>
-              <p id="case-description-limit" :class="descriptionTooLong ? 'pf-field-error' : 'pf-muted'" aria-live="polite">
-                {{ descriptionTooLong ? '问题描述超过上限，请缩短后提交。' : `最多 ${maxDescriptionLength} 字符。` }}
+              <p id="case-description-limit" class="field-counter" :class="descriptionTooLong ? 'pf-field-error' : 'pf-muted'" aria-live="polite">
+                <span v-if="descriptionTooLong">问题描述超过上限（<span class="pf-mono">{{ descriptionLength }} / {{ maxDescriptionLength }}</span>），请缩短后提交。</span>
+                <span v-else class="pf-mono">{{ descriptionLength }} / {{ maxDescriptionLength }}</span>
               </p>
             </div>
             <button class="pf-btn-primary create-submit" type="submit" :disabled="!ready || !title.trim() || titleTooLong || descriptionTooLong">
@@ -255,72 +267,100 @@ function advanceCase() {
         <p v-else class="sidebar-placeholder pf-muted">输入本地联调凭据后加载工单队列。</p>
       </aside>
 
-      <section class="detail pf-surface" aria-labelledby="case-detail-title" :aria-busy="pending">
+      <section
+        ref="detailSection"
+        class="detail pf-surface"
+        :class="{ 'detail--selected': Boolean(selected) }"
+        aria-labelledby="case-detail-title"
+        :aria-busy="pending"
+      >
         <div class="detail-topbar">
           <h3 id="case-detail-title" ref="detailHeading" tabindex="-1">工单详情</h3>
-          <button v-if="selected" type="button" class="pf-btn-ghost back-btn" @click="queue?.focusSelection()">返回队列</button>
+          <div v-if="selected" class="detail-topbar-actions">
+            <button v-if="!state?.action" type="button" class="pf-btn-ghost topbar-btn" :disabled="!ready" @click="loadCase(selected.id)">
+              <svg class="pf-btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.35M13.2 2.8v2.7h-2.7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>刷新</span>
+            </button>
+            <button type="button" class="pf-btn-ghost topbar-btn" @click="queue?.focusSelection()">
+              <svg class="pf-btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>返回队列</span>
+            </button>
+          </div>
         </div>
 
         <template v-if="selected">
-          <!-- [1] 工单标题、当前状态、主要操作 -->
+          <!-- 离列警示前置至主操作之前，降低误操作其他工单风险 -->
+          <p v-if="selectedInQueue === false" class="pf-notice pf-notice--warning off-filter-notice" role="status">
+            <svg class="notice-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.4" />
+              <path d="M8 4.8V8.4M8 10.9H8.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+            <span>当前查看的工单不在本次筛选结果中。</span>
+          </p>
+
+          <!-- [1] 紧凑详情头部：标题与操作同行 + 状态/版本同行 + ID 独立换行友好 -->
           <header class="detail-hero">
-            <div class="title-block">
-              <h4 ref="titleEl" class="case-title" :class="{ 'is-clamped': !titleExpanded }">{{ selected.title }}</h4>
-              <button
-                v-if="titleOverflow || titleExpanded"
-                type="button"
-                class="pf-btn-ghost expand-toggle"
-                :aria-expanded="titleExpanded"
-                @click="titleExpanded = !titleExpanded"
-              >
-                {{ titleExpanded ? '收起标题' : '展开完整标题' }}
-              </button>
-            </div>
-            <div class="hero-action-bar">
-              <span class="pf-badge hero-status-badge" :class="badgeClasses[selected.status] ?? 'pf-badge--neutral'">
-                {{ state?.label || selected.status }}
-              </span>
-              <div class="detail-actions">
+            <div class="hero-main-row">
+              <div class="title-block">
+                <h4 ref="titleEl" class="case-title" :class="{ 'is-clamped': !titleExpanded }">{{ selected.title }}</h4>
                 <button
-                  v-if="state?.action"
-                  :class="isClosingAction ? 'pf-btn-danger-primary' : 'pf-btn-primary'"
+                  v-if="titleOverflow || titleExpanded"
                   type="button"
-                  :disabled="!ready || requiresRefresh"
-                  @click="advanceCase"
+                  class="pf-btn-ghost expand-toggle"
+                  :aria-expanded="titleExpanded"
+                  @click="titleExpanded = !titleExpanded"
                 >
-                  {{ action === 'advanceCase' ? '正在更新…' : state.action }}
+                  <span>{{ titleExpanded ? '收起标题' : '展开完整标题' }}</span>
+                  <svg class="pf-btn-icon expand-chevron" :class="{ 'is-open': titleExpanded }" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M4 6.25L8 10.25L12 6.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
                 </button>
-                <button type="button" :disabled="!ready" @click="loadCase(selected.id)">刷新工单</button>
+              </div>
+              <div v-if="state?.action" class="hero-actions-wrap">
+                <div class="detail-actions">
+                  <button
+                    :class="isClosingAction ? 'pf-btn-danger-primary' : 'pf-btn-primary'"
+                    type="button"
+                    :disabled="!ready || requiresRefresh"
+                    @click="advanceCase"
+                  >
+                    {{ action === 'advanceCase' ? '正在更新…' : state.action }}
+                  </button>
+                  <button type="button" class="pf-btn-ghost refresh-case-btn" :disabled="!ready" @click="loadCase(selected.id)">
+                    <svg class="pf-btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.35M13.2 2.8v2.7h-2.7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    <span>刷新</span>
+                  </button>
+                </div>
+                <p v-if="isClosingAction" class="closing-hint">关闭后不可重新打开</p>
               </div>
             </div>
-            <p v-if="isClosingAction" class="pf-muted closing-hint">关闭工单为不可逆终态操作，关闭后不可重新打开。</p>
-          </header>
 
-          <!-- [2] 辅助元信息 -->
-          <div class="detail-meta-band">
-            <ol aria-label="工单进度" class="steps">
-              <li v-for="(item, key) in states" :key="key" :aria-current="selected.status === key ? 'step' : undefined">
-                <span class="step-dot" aria-hidden="true"></span>
-                <span>{{ item.label }}</span>
-              </li>
-            </ol>
-            <div class="meta-items">
-              <span class="meta-pair">
+            <div class="hero-meta-row">
+              <div class="meta-primary">
+                <span class="pf-badge hero-status-badge" :class="badgeClasses[selected.status] ?? 'pf-badge--neutral'">
+                  {{ state?.label || selected.status }}
+                </span>
+                <span class="meta-sep-inline" aria-hidden="true">·</span>
+                <span class="meta-pair">
+                  <span class="meta-label">版本</span>
+                  <span class="pf-mono meta-value">v{{ selected.version }}</span>
+                </span>
+              </div>
+              <span class="meta-sep" aria-hidden="true">·</span>
+              <span class="meta-pair meta-id-pair">
                 <span class="meta-label">工单 ID</span>
                 <code class="pf-mono meta-value">{{ selected.id }}</code>
               </span>
-              <span class="meta-sep" aria-hidden="true">·</span>
-              <span class="meta-pair">
-                <span class="meta-label">版本</span>
-                <span class="pf-mono meta-value">v{{ selected.version }}</span>
-              </span>
             </div>
-            <p v-if="selectedInQueue === false" class="pf-notice pf-notice--warning off-filter-notice" role="status">
-              该工单当前不在左侧筛选结果中。
-            </p>
-          </div>
+          </header>
 
-          <!-- [3] 问题描述 -->
+          <!-- [2] 问题描述 -->
           <section v-if="selected.description" class="detail-section description-section" aria-labelledby="case-desc-title">
             <h4 id="case-desc-title" class="section-title">问题描述</h4>
             <p ref="descriptionEl" class="case-description" :class="{ 'is-clamped': !descriptionExpanded }">{{ selected.description }}</p>
@@ -331,32 +371,51 @@ function advanceCase() {
               :aria-expanded="descriptionExpanded"
               @click="descriptionExpanded = !descriptionExpanded"
             >
-              {{ descriptionExpanded ? '收起全文' : '展开全文' }}
+              <span>{{ descriptionExpanded ? '收起全文' : '展开全文' }}</span>
+              <svg class="pf-btn-icon expand-chevron" :class="{ 'is-open': descriptionExpanded }" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4 6.25L8 10.25L12 6.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
             </button>
           </section>
 
-          <!-- [4] 调查与复核（单点 AI 微光高光入口，本期 data-ai-state="unlinked" 静态占位） -->
+          <!-- [3] 调查与复核（单点 AI 微光高光入口，本期 data-ai-state="unlinked" 静态占位） -->
           <details :key="selected.id + '-investigation'" class="investigation-details" data-ai-state="unlinked">
             <summary class="investigation-summary">
               <span class="investigation-title-group">
-                <span class="ai-spark" aria-hidden="true"></span>
+                <svg class="ai-spark-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path
+                    d="M6.75 1.5L8.15 5.6L12.25 7L8.15 8.4L6.75 12.5L5.35 8.4L1.25 7L5.35 5.6L6.75 1.5Z"
+                    fill="currentColor"
+                  />
+                  <path
+                    class="ai-spark-accent"
+                    d="M12.6 10.2L13.25 12.05L15.1 12.7L13.25 13.35L12.6 15.2L11.95 13.35L10.1 12.7L11.95 12.05L12.6 10.2Z"
+                    fill="currentColor"
+                  />
+                </svg>
                 <span class="investigation-label">调查与复核</span>
               </span>
               <span class="investigation-summary-meta">
-                <span class="pf-badge pf-badge--neutral ai-state-pill">待接入</span>
+                <span class="pf-badge pf-badge--neutral ai-state-pill">暂未启用</span>
                 <span class="disclosure-chevron" aria-hidden="true">▸</span>
               </span>
             </summary>
             <div class="investigation-body">
-              <InvestigationRunsPanel />
-              <InvestigationReviewPanel />
+              <template v-if="investigationEnabled">
+                <InvestigationRunsPanel />
+                <InvestigationReviewPanel />
+              </template>
+              <div v-else class="investigation-unlinked">
+                <p class="unlinked-title">调查与复核功能暂未启用。</p>
+                <p class="pf-muted">启用后可在此查看调查报告、核对证据并进行人工复核。</p>
+              </div>
             </div>
           </details>
 
-          <!-- [5] 证据附件 -->
+          <!-- [4] 证据附件 -->
           <CaseEvidencePanel :key="selected.id" :case-id="selected.id" :credential="credential" />
 
-          <!-- [6] 处理历史（默认折叠，切换工单自动重置） -->
+          <!-- [5] 处理历史（默认折叠，整行可点击，切换工单自动重置） -->
           <details :key="selected.id + '-audit'" class="audit-details">
             <summary class="audit-summary">
               <span>处理历史</span>
@@ -376,8 +435,12 @@ function advanceCase() {
           <p class="pf-muted">正在加载工单…</p>
         </div>
         <div v-else class="detail-empty">
+          <svg class="empty-archive-icon" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+            <path d="M9 11.5C9 10.12 10.12 9 11.5 9H17.6L20.4 12H28.5C29.88 12 31 13.12 31 14.5V28.5C31 29.88 29.88 31 28.5 31H11.5C10.12 31 9 29.88 9 28.5V11.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+            <path d="M14.5 19.5H25.5M14.5 24H21.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
           <p class="detail-empty-title">未选择工单</p>
-          <p class="pf-muted">从左侧队列选择一张工单查看详情，或展开左上角「+ 新建工单」创建。</p>
+          <p class="pf-muted">从工单队列选择一张工单，或新建工单。</p>
         </div>
       </section>
     </div>
@@ -467,10 +530,8 @@ function advanceCase() {
   border-radius: var(--pf-radius-md) var(--pf-radius-md) 0 0;
 }
 
-.create-summary-hint {
-  color: var(--pf-text-secondary);
-  font-size: var(--pf-text-xs);
-  font-weight: 500;
+.create-case-panel[open] > .create-summary .disclosure-chevron {
+  transform: rotate(90deg);
 }
 
 .create-form {
@@ -488,6 +549,10 @@ function advanceCase() {
   color: var(--pf-text-secondary);
   font-size: var(--pf-text-sm);
   font-weight: 500;
+}
+
+.field-counter {
+  justify-self: end;
 }
 
 .create-submit {
@@ -530,44 +595,79 @@ function advanceCase() {
 
 /* 右侧单一 L1 详情工作区 */
 .detail {
-  padding: var(--pf-space-5) var(--pf-space-6);
+  padding: var(--pf-space-4) var(--pf-space-6) var(--pf-space-5);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--pf-space-5);
+  gap: var(--pf-space-4);
   align-content: start;
+  scroll-margin-top: 1.25rem;
 }
 
 .detail-topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--pf-space-3);
-  padding-bottom: var(--pf-space-3);
-  border-bottom: 1px solid var(--pf-divider-subtle);
+  gap: var(--pf-space-2) var(--pf-space-3);
+  margin-bottom: -0.35rem;
 }
 
 .detail-topbar h3 {
-  font-size: var(--pf-text-sm);
+  font-size: var(--pf-text-xs);
   font-weight: 600;
-  color: var(--pf-text-secondary);
-  scroll-margin-top: 1.5rem;
+  letter-spacing: 0.03em;
+  color: var(--pf-text-muted);
+  scroll-margin-top: 1.25rem;
 }
 
-.back-btn {
+.detail-topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pf-space-1);
+}
+
+.topbar-btn {
   min-height: 1.875rem;
-  padding: 0.25rem 0.65rem;
+  padding: 0.25rem 0.55rem;
   font-size: var(--pf-text-xs);
 }
 
-/* [1] Hero 焦点区 */
+.off-filter-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--pf-space-2);
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--pf-warning-text);
+  font-size: var(--pf-text-xs);
+  font-weight: 500;
+}
+
+.notice-icon {
+  width: 0.9375rem;
+  height: 0.9375rem;
+  flex-shrink: 0;
+}
+
+/* [1] 紧凑详情头部 */
 .detail-hero {
   display: grid;
-  gap: var(--pf-space-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+}
+
+.hero-main-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--pf-space-2) var(--pf-space-4);
 }
 
 .title-block {
+  flex: 1 1 18rem;
+  min-width: 0;
   display: grid;
-  gap: var(--pf-space-2);
+  gap: var(--pf-space-1);
   justify-items: start;
 }
 
@@ -588,23 +688,26 @@ function advanceCase() {
 }
 
 .expand-toggle {
-  min-height: 1.75rem;
-  padding: 0.15rem 0.5rem;
+  min-height: 1.875rem;
+  padding: 0.2rem 0.5rem;
+  margin-left: -0.5rem;
   font-size: var(--pf-text-xs);
-  color: var(--pf-accent);
+  font-weight: 500;
 }
 
-.hero-action-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--pf-space-3);
+.expand-chevron {
+  transition: transform var(--pf-duration-fast) var(--pf-ease);
 }
 
-.hero-status-badge {
-  padding: 0.2rem 0.65rem;
-  font-size: var(--pf-text-xs);
+.expand-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.hero-actions-wrap {
+  flex: 0 0 auto;
+  display: grid;
+  justify-items: end;
+  gap: 0.25rem;
 }
 
 .detail-actions {
@@ -614,72 +717,50 @@ function advanceCase() {
   gap: var(--pf-space-2);
 }
 
+.refresh-case-btn {
+  min-height: 2.0625rem;
+  padding: 0.4rem 0.65rem;
+}
+
 .closing-hint {
   color: var(--pf-danger-text);
+  font-size: var(--pf-text-xs);
+  font-weight: 500;
+  text-align: right;
 }
 
-/* [2] 辅助元信息带 */
-.detail-meta-band {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--pf-space-3);
-  padding-top: var(--pf-space-4);
-  border-top: 1px solid var(--pf-divider-subtle);
-}
-
-.steps {
+.hero-meta-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--pf-space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.steps li {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--pf-text-muted);
+  gap: 0.35rem var(--pf-space-2);
   font-size: var(--pf-text-xs);
+  color: var(--pf-text-muted);
 }
 
-.step-dot {
-  width: 0.45rem;
-  height: 0.45rem;
-  border-radius: var(--pf-radius-pill);
-  background: var(--pf-divider-strong);
-}
-
-.steps li[aria-current='step'] {
-  color: var(--pf-accent);
-  font-weight: 600;
-}
-
-.steps li[aria-current='step'] .step-dot {
-  background: var(--pf-accent);
-  box-shadow: 0 0 0 3px var(--pf-selected-bg);
-}
-
-.meta-items {
-  display: flex;
+.meta-primary {
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--pf-space-2);
+}
+
+.hero-status-badge {
+  padding: 0.125rem 0.55rem;
   font-size: var(--pf-text-xs);
-  color: var(--pf-text-muted);
 }
 
 .meta-pair {
   display: inline-flex;
   align-items: baseline;
-  gap: 0.4rem;
+  gap: 0.35rem;
   min-width: 0;
 }
 
 .meta-label {
   color: var(--pf-text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .meta-value {
@@ -687,12 +768,7 @@ function advanceCase() {
   overflow-wrap: anywhere;
 }
 
-.off-filter-notice {
-  padding: 0.45rem 0.75rem;
-  font-size: var(--pf-text-xs);
-}
-
-/* [3] 问题描述 */
+/* [2] 问题描述 */
 .detail-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -724,7 +800,7 @@ function advanceCase() {
   overflow: hidden;
 }
 
-/* [4] 调查与复核：业务语义驱动 AI 微光高光入口 */
+/* [3] 调查与复核：业务语义驱动 AI 微光高光入口 */
 .investigation-details {
   border: 1px solid transparent;
   border-radius: var(--pf-radius-sm);
@@ -771,7 +847,7 @@ function advanceCase() {
   align-items: center;
   justify-content: space-between;
   gap: var(--pf-space-3);
-  padding: var(--pf-space-3) var(--pf-space-4);
+  padding: 0.7rem var(--pf-space-4);
   cursor: pointer;
   list-style: none;
   font-weight: 600;
@@ -791,19 +867,23 @@ function advanceCase() {
 .investigation-title-group {
   display: inline-flex;
   align-items: center;
-  gap: var(--pf-space-2);
+  gap: 0.45rem;
 }
 
-.ai-spark {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: var(--pf-radius-pill);
-  background: linear-gradient(135deg, var(--pf-ai-prism-1), var(--pf-ai-prism-2), var(--pf-ai-prism-3));
+.ai-spark-icon {
+  width: 1.0625rem;
+  height: 1.0625rem;
+  color: var(--pf-ai-prism-1);
   flex-shrink: 0;
+}
+
+.ai-spark-accent {
+  color: var(--pf-ai-prism-3);
 }
 
 .investigation-label {
   font-size: var(--pf-text-md);
+  font-weight: 600;
 }
 
 .investigation-summary-meta {
@@ -814,12 +894,13 @@ function advanceCase() {
 
 .ai-state-pill {
   font-weight: 500;
+  color: var(--pf-text-muted);
 }
 
 .disclosure-chevron {
   display: inline-block;
   color: var(--pf-text-muted);
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   line-height: 1;
   transition: transform var(--pf-duration-fast) var(--pf-ease);
 }
@@ -829,28 +910,44 @@ function advanceCase() {
 }
 
 .investigation-body {
-  padding: 0 var(--pf-space-4) var(--pf-space-4);
+  padding: var(--pf-space-3) var(--pf-space-4) var(--pf-space-4);
   border-top: 1px solid var(--pf-divider-subtle);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--pf-space-4);
 }
 
-/* [6] 处理历史默认折叠 */
+.investigation-unlinked {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.unlinked-title {
+  color: var(--pf-text-primary);
+  font-size: var(--pf-text-sm);
+  font-weight: 500;
+}
+
+/* [5] 处理历史默认折叠，整行可点击 */
 .audit-details {
-  padding-top: var(--pf-space-4);
+  padding-top: var(--pf-space-3);
   border-top: 1px solid var(--pf-divider-subtle);
 }
 
 .audit-summary {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
+  width: calc(100% + 1rem);
+  padding: 0.45rem 0.5rem;
+  margin: 0 -0.5rem;
+  border-radius: var(--pf-radius-sm);
   list-style: none;
   cursor: pointer;
   color: var(--pf-text-secondary);
   font-size: var(--pf-text-sm);
   font-weight: 600;
+  transition: background-color var(--pf-duration-fast) var(--pf-ease), color var(--pf-duration-fast) var(--pf-ease);
 }
 
 .audit-summary::-webkit-details-marker {
@@ -860,7 +957,7 @@ function advanceCase() {
 .audit-summary::before {
   content: '▸';
   display: inline-block;
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   line-height: 1;
   color: var(--pf-text-muted);
   transition: transform var(--pf-duration-fast) var(--pf-ease);
@@ -871,6 +968,7 @@ function advanceCase() {
 }
 
 .audit-summary:hover {
+  background: var(--pf-bg-hover);
   color: var(--pf-text-primary);
 }
 
@@ -881,11 +979,20 @@ function advanceCase() {
 
 /* 未选中工单空态 */
 .detail-empty {
-  padding: clamp(2rem, 8vh, 4rem) var(--pf-space-4);
+  min-height: 22rem;
+  padding: clamp(2.5rem, 10vh, 5rem) var(--pf-space-4);
   display: grid;
+  align-content: center;
   gap: var(--pf-space-2);
   justify-items: center;
   text-align: center;
+}
+
+.empty-archive-icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--pf-control-border);
+  margin-bottom: var(--pf-space-1);
 }
 
 .detail-empty-title {
@@ -906,6 +1013,49 @@ function advanceCase() {
 
   .detail {
     padding: var(--pf-space-4);
+  }
+
+  .detail.detail--selected {
+    min-height: calc(100dvh - 2.5rem);
+  }
+
+  .detail-empty {
+    min-height: 14rem;
+  }
+}
+
+@media (max-width: 36rem) {
+  .hero-actions-wrap {
+    width: 100%;
+    justify-items: start;
+  }
+
+  .detail-actions button,
+  .topbar-btn,
+  .expand-toggle {
+    min-height: 2.375rem;
+  }
+
+  .closing-hint {
+    text-align: left;
+  }
+
+  .hero-meta-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
+  }
+
+  .meta-sep {
+    display: none;
+  }
+
+  .meta-id-pair {
+    width: 100%;
+  }
+
+  .audit-summary {
+    min-height: 2.5rem;
   }
 }
 </style>

@@ -74,6 +74,19 @@ function clearFilters() {
   search()
 }
 
+function handleSearchEscape() {
+  if (text.value) {
+    text.value = ''
+  }
+}
+
+watch(text, (value) => {
+  if (!value.trim() && query.value) {
+    offset.value = 0
+    query.value = ''
+  }
+})
+
 watch([() => props.credential, status, query, offset, () => props.revision, refresh], async (_, __, onCleanup) => {
   const request = new AbortController()
   onCleanup(() => request.abort())
@@ -113,12 +126,25 @@ watch([items, () => props.selectedId, pending, error], ([records, selectedId, is
     <div class="queue-top">
       <div class="queue-heading">
         <h3 id="queue-title" tabindex="-1">工单队列</h3>
-        <button type="button" class="pf-btn-ghost queue-refresh" :disabled="pending" @click="refresh++">刷新</button>
+        <button type="button" class="pf-btn-ghost queue-refresh" :disabled="pending" @click="refresh++">
+          <svg class="pf-btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.35M13.2 2.8v2.7h-2.7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>刷新</span>
+        </button>
       </div>
       <form class="filters" @submit.prevent="search">
         <div class="filter-row">
           <label for="queue-search" class="pf-sr-only">标题或工单 ID</label>
-          <input id="queue-search" v-model="text" type="search" maxlength="200" spellcheck="false" placeholder="搜索标题或工单 ID…">
+          <input
+            id="queue-search"
+            v-model="text"
+            type="search"
+            maxlength="200"
+            spellcheck="false"
+            placeholder="搜索标题或工单 ID…"
+            @keydown.escape="handleSearchEscape"
+          >
           <button type="submit" class="search-submit">搜索</button>
         </div>
         <div class="status-filter">
@@ -142,7 +168,7 @@ watch([items, () => props.selectedId, pending, error], ([records, selectedId, is
         <p class="pf-muted">没有符合当前条件的工单。</p>
         <button type="button" class="clear-filters" @click="clearFilters">查看全部工单</button>
       </template>
-      <p v-else class="pf-muted">暂无工单，可点击上方「+ 新建工单」创建。</p>
+      <p v-else class="pf-muted">暂无工单，可展开「+ 新建工单」创建。</p>
     </div>
     <ul v-else class="queue-list">
       <li v-for="item in items" :key="item.id">
@@ -286,9 +312,12 @@ h3 {
   width: 100%;
   min-height: 0;
   display: grid;
-  gap: 0.25rem;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
   justify-items: stretch;
-  padding: 0.525rem var(--pf-space-4);
+  align-content: start;
+  gap: 0.25rem;
+  padding: 0.525rem 0.8rem 0.525rem 0.9rem;
   border: 0;
   border-bottom: 1px solid var(--pf-divider-subtle);
   border-radius: 0;
@@ -350,17 +379,20 @@ h3 {
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
   font-size: var(--pf-text-sm);
   font-weight: 500;
   line-height: 1.38;
+  letter-spacing: -0.005em;
   color: var(--pf-text-primary);
 }
 
 .queue-item[aria-current='true'] .queue-item-title {
-  font-weight: 600;
+  color: var(--pf-accent);
 }
 
 .queue-item-meta {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;

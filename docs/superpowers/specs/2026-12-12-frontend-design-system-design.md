@@ -135,6 +135,8 @@ ProofFlow 是面向客服售后争议调查与人工复核的专业工作台。�
 
 ```css
 :root {
+  --pf-font-display: "Iowan Old Style", "New York", "Sitka Heading", "Sitka Display",
+    Georgia, "Songti SC", "STSong", serif;
   --pf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --pf-font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo,

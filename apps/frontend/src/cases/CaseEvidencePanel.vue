@@ -147,6 +147,13 @@ function download(entry) {
   })
 }
 
+function fileTypeTag(contentType) {
+  if (contentType === 'application/pdf') return 'PDF'
+  if (contentType === 'image/png') return 'PNG'
+  if (contentType === 'image/jpeg') return 'JPG'
+  return 'FILE'
+}
+
 function sizeLabel(bytes) {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
@@ -164,15 +171,20 @@ onUnmounted(() => {
   <section class="attachments" aria-labelledby="case-evidence-title">
     <div class="attachments-heading">
       <h4 id="case-evidence-title">证据附件</h4>
-      <button type="button" class="pf-btn-ghost refresh-btn" :disabled="busy" @click="refresh">刷新附件</button>
+      <button type="button" class="pf-btn-ghost refresh-btn" :disabled="busy" @click="refresh">
+        <svg class="pf-btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.35M13.2 2.8v2.7h-2.7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>刷新附件</span>
+      </button>
     </div>
     <p v-if="notice" class="pf-notice" :class="{ 'pf-notice--error': notice.error }" :role="notice.error ? 'alert' : 'status'">
       {{ notice.text }}
     </p>
     <p v-if="operationName === 'preview'" class="pf-muted" role="status">正在加载图片…</p>
     <form v-if="entries !== null" class="upload-form" @submit.prevent="upload">
-      <label for="case-evidence-file">上传证据文件</label>
       <div class="upload-controls">
+        <label for="case-evidence-file" class="pf-sr-only">选择证据文件</label>
         <input
           id="case-evidence-file"
           ref="fileInput"
@@ -187,10 +199,12 @@ onUnmounted(() => {
           {{ operationName === 'upload' ? '正在上传…' : '上传附件' }}
         </button>
       </div>
-      <p id="case-evidence-help" class="pf-muted">支持 PDF、PNG 或 JPEG，单个文件不超过 10 MiB。</p>
-      <p v-if="file" id="case-evidence-selection" class="file-selection" :class="fileError ? 'pf-field-error' : 'pf-muted'" role="status">
-        {{ file.name }} · <span class="pf-mono">{{ sizeLabel(file.size) }}</span> {{ fileError }}
-      </p>
+      <div class="upload-footnote">
+        <p v-if="file" id="case-evidence-selection" class="file-selection" :class="fileError ? 'pf-field-error' : 'pf-muted'" role="status">
+          {{ file.name }} · <span class="pf-mono">{{ sizeLabel(file.size) }}</span> {{ fileError }}
+        </p>
+        <p id="case-evidence-help" class="pf-muted">PDF、PNG 或 JPEG · 最大 10 MiB</p>
+      </div>
       <div v-if="operationName === 'upload'" class="upload-progress">
         <progress v-if="uploadProgress !== 100" max="100" :value="uploadProgress ?? undefined" aria-label="附件上传进度" />
         <span v-if="uploadProgress !== null && uploadProgress < 100" class="pf-mono progress-pct" aria-hidden="true">{{ uploadProgress }}%</span>
@@ -204,23 +218,26 @@ onUnmounted(() => {
       <li v-for="entry in entries" :key="entry.id">
         <div class="attachment-row">
           <div class="file-details">
-            <span class="file-name">{{ entry.filename }}</span>
-            <span class="file-meta pf-muted">
-              <code class="pf-mono evidence-short-id">
-                <span aria-hidden="true">{{ entry.id.slice(0, 8) }}</span>
-                <span class="pf-sr-only">证据编号 {{ entry.id }}</span>
-              </code>
-              <span aria-hidden="true">·</span>
-              <span class="pf-mono">{{ sizeLabel(entry.sizeBytes) }}</span>
-              <span aria-hidden="true">·</span>
-              <span>{{ entry.uploadedBy }}</span>
-            </span>
+            <span class="file-type-pill pf-mono">{{ fileTypeTag(entry.contentType) }}</span>
+            <div class="file-info">
+              <span class="file-name">{{ entry.filename }}</span>
+              <span class="file-meta pf-muted">
+                <code class="pf-mono evidence-short-id">
+                  <span aria-hidden="true">{{ entry.id.slice(0, 8) }}</span>
+                  <span class="pf-sr-only">证据编号 {{ entry.id }}</span>
+                </code>
+                <span aria-hidden="true">·</span>
+                <span class="pf-mono">{{ sizeLabel(entry.sizeBytes) }}</span>
+                <span aria-hidden="true">·</span>
+                <span>{{ entry.uploadedBy }}</span>
+              </span>
+            </div>
           </div>
           <div class="attachment-actions">
             <button
               v-if="imageTypes.includes(entry.contentType)"
               type="button"
-              class="row-btn"
+              class="pf-btn-ghost row-btn"
               :aria-expanded="preview?.id === entry.id"
               :aria-label="`${preview?.id === entry.id ? '关闭预览' : '预览'} ${entry.filename}`"
               :disabled="busy"
@@ -228,7 +245,7 @@ onUnmounted(() => {
             >
               {{ preview?.id === entry.id ? '关闭预览' : '预览' }}
             </button>
-            <button type="button" class="row-btn" :aria-label="`下载 ${entry.filename}`" :disabled="busy" @click="download(entry)">
+            <button type="button" class="pf-btn-ghost row-btn" :aria-label="`下载 ${entry.filename}`" :disabled="busy" @click="download(entry)">
               下载
             </button>
           </div>
@@ -251,7 +268,7 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--pf-space-3);
-  padding-top: var(--pf-space-5);
+  padding-top: var(--pf-space-4);
   border-top: 1px solid var(--pf-divider-subtle);
 }
 
@@ -282,20 +299,10 @@ onUnmounted(() => {
 .upload-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--pf-space-2);
-  padding: var(--pf-space-3) var(--pf-space-4);
+  gap: 0.35rem;
+  padding: 0.55rem var(--pf-space-3);
   border-radius: var(--pf-radius-sm);
   background: var(--pf-bg-subtle);
-}
-
-.file-selection {
-  overflow-wrap: anywhere;
-}
-
-.upload-form label {
-  font-size: var(--pf-text-sm);
-  font-weight: 500;
-  color: var(--pf-text-secondary);
 }
 
 .upload-controls {
@@ -303,11 +310,31 @@ onUnmounted(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--pf-space-3);
+  gap: var(--pf-space-2) var(--pf-space-3);
+}
+
+.upload-controls input[type='file'] {
+  flex: 1 1 14rem;
+  min-width: 0;
 }
 
 .upload-submit {
   flex-shrink: 0;
+  min-height: 2rem;
+  padding: 0.32rem 0.75rem;
+  font-size: var(--pf-text-xs);
+}
+
+.upload-footnote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem var(--pf-space-3);
+}
+
+.file-selection {
+  overflow-wrap: anywhere;
 }
 
 .upload-progress {
@@ -315,6 +342,7 @@ onUnmounted(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 0.35rem 0.65rem;
+  margin-top: 0.2rem;
 }
 
 .upload-progress progress {
@@ -335,25 +363,56 @@ onUnmounted(() => {
   list-style: none;
   padding: 0;
   margin: 0;
-  border-top: 1px solid var(--pf-divider-subtle);
 }
 
 .attachment-list li {
-  padding: var(--pf-space-3) 0;
+  padding: 0.65rem 0;
   border-bottom: 1px solid var(--pf-divider-subtle);
 }
 
+.attachment-list li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
 .file-details {
+  flex: 1 1 14rem;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  align-items: start;
+  gap: var(--pf-space-2);
+}
+
+.file-info {
   min-width: 0;
   display: grid;
   gap: 0.2rem;
   overflow-wrap: anywhere;
 }
 
+.file-type-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  margin-top: 0.1rem;
+  padding: 0.08rem 0.25rem;
+  border: 1px solid var(--pf-divider-strong);
+  border-radius: var(--pf-radius-xs);
+  background: var(--pf-bg-subtle);
+  color: var(--pf-text-secondary);
+  font-size: var(--pf-text-xs);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
 .file-name {
   color: var(--pf-text-primary);
   font-size: var(--pf-text-sm);
   font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .file-meta {
@@ -364,9 +423,6 @@ onUnmounted(() => {
 }
 
 .evidence-short-id {
-  padding: 0.05rem 0.35rem;
-  border-radius: var(--pf-radius-xs);
-  background: var(--pf-bg-subtle);
   color: var(--pf-text-secondary);
   font-size: var(--pf-text-xs);
 }
@@ -374,11 +430,15 @@ onUnmounted(() => {
 .attachment-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--pf-space-2);
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--pf-space-1);
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 .row-btn {
-  min-height: 1.875rem;
+  min-height: 2rem;
   padding: 0.25rem 0.65rem;
   font-size: var(--pf-text-xs);
 }
@@ -398,5 +458,41 @@ onUnmounted(() => {
   margin: 0 auto;
   object-fit: contain;
   border-radius: var(--pf-radius-xs);
+}
+
+@media (max-width: 36rem) {
+  .refresh-btn {
+    min-height: 2.375rem;
+    padding: 0.35rem 0.65rem;
+  }
+
+  .upload-form {
+    padding: 0.5rem 0.65rem;
+    gap: 0.3rem;
+  }
+
+  .upload-controls {
+    gap: 0.45rem;
+  }
+
+  .upload-submit {
+    min-height: 2.375rem;
+  }
+
+  .attachment-row {
+    gap: var(--pf-space-2);
+  }
+
+  .attachment-actions {
+    width: 100%;
+    justify-content: flex-start;
+    padding-left: calc(2.75rem + var(--pf-space-2));
+    margin-left: 0;
+  }
+
+  .row-btn {
+    min-height: 2.375rem;
+    padding: 0.35rem 0.75rem;
+  }
 }
 </style>

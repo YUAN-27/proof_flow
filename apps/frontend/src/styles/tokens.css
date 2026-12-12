@@ -67,6 +67,8 @@
   --pf-ai-prism-4: #5C4E8A;
 
   /* 字体栈（零外网请求、零额外静态资源负担） */
+  --pf-font-display: "Iowan Old Style", "New York", "Sitka Heading", "Sitka Display",
+    Georgia, "Songti SC", "STSong", serif;
   --pf-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --pf-font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo,

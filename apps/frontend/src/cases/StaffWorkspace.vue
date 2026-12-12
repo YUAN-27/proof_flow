@@ -64,14 +64,17 @@ onMounted(initialize)
 <template>
   <CaseWorkspace v-if="mode === 'legacy'" />
   <template v-else-if="mode === 'staff'">
-    <div v-if="staff" class="staff-bar">
-      <span class="staff-identity">
-        <span class="staff-role">当前客服</span>
-        <code class="pf-mono staff-actor">{{ staff.actorId }}</code>
-      </span>
-      <button type="button" class="pf-btn-ghost staff-logout" :disabled="busy" @click="logout">退出登录</button>
-    </div>
-    <div v-else class="staff-login-wrap">
+    <Teleport v-if="staff" defer to="#app-header-actions">
+      <div class="staff-bar">
+        <span class="staff-identity">
+          <span class="staff-role">当前客服</span>
+          <span aria-hidden="true">·</span>
+          <code class="pf-mono staff-actor">{{ staff.actorId }}</code>
+        </span>
+        <button type="button" class="pf-btn-ghost staff-logout" :disabled="busy" @click="logout">退出登录</button>
+      </div>
+    </Teleport>
+    <div v-if="!staff" class="staff-login-wrap">
       <form class="staff-login pf-surface" @submit.prevent="login">
         <div class="login-heading">
           <h2>客服登录</h2>
@@ -101,22 +104,19 @@ onMounted(initialize)
 
 <style scoped>
 .staff-bar {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
   align-items: center;
-  gap: var(--pf-space-3);
-  padding: var(--pf-space-2) 0;
-  margin-bottom: var(--pf-space-3);
-  border-bottom: 1px solid var(--pf-divider-subtle);
+  gap: var(--pf-space-2) var(--pf-space-3);
 }
 
 .staff-identity {
   display: inline-flex;
   align-items: center;
-  gap: var(--pf-space-2);
-  color: var(--pf-text-secondary);
+  gap: 0.35rem;
+  color: var(--pf-text-muted);
   font-size: var(--pf-text-xs);
+  white-space: nowrap;
 }
 
 .staff-role {
@@ -124,17 +124,20 @@ onMounted(initialize)
 }
 
 .staff-actor {
-  padding: 0.125rem 0.45rem;
-  border-radius: var(--pf-radius-xs);
-  background: var(--pf-bg-subtle);
   color: var(--pf-text-primary);
   font-size: var(--pf-text-xs);
+  font-weight: 500;
 }
 
 .staff-logout {
   min-height: 1.875rem;
   padding: 0.25rem 0.65rem;
   font-size: var(--pf-text-xs);
+  color: var(--pf-text-secondary);
+}
+
+.staff-logout:not(:disabled):hover {
+  color: var(--pf-text-primary);
 }
 
 .staff-notice {
