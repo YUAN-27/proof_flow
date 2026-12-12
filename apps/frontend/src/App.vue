@@ -32,33 +32,31 @@ onMounted(checkHealth)
 </script>
 
 <template>
-  <main>
+  <main class="app-shell">
     <header class="app-header">
-      <h1>ProofFlow Investigator</h1>
+      <div class="brand">
+        <h1>ProofFlow</h1>
+        <span class="brand-sub">Investigator</span>
+      </div>
     </header>
     <StaffWorkspace />
-    <details class="diagnostics">
-      <summary>连接诊断</summary>
-      <div class="health">
-        <p role="status">{{ status }}</p>
-        <button type="button" :disabled="pending" @click="checkHealth">重新检查</button>
-      </div>
-    </details>
+    <footer class="app-footer">
+      <details class="diagnostics">
+        <summary>连接诊断</summary>
+        <div class="health">
+          <p role="status">{{ status }}</p>
+          <button type="button" class="pf-btn-ghost" :disabled="pending" @click="checkHealth">重新检查</button>
+        </div>
+      </details>
+    </footer>
   </main>
 </template>
 
-<style>
-body {
-  margin: 0;
-  color: #182637;
-  background: #f4f7fa;
-  font: 1rem/1.5 system-ui, sans-serif;
-}
-
-main {
-  max-width: 65rem;
-  margin: 2rem auto;
-  padding: 0 1.5rem;
+<style scoped>
+.app-shell {
+  max-width: var(--pf-container-max);
+  margin: 0 auto;
+  padding: var(--pf-space-4) var(--pf-space-6) var(--pf-space-8);
 }
 
 .app-header {
@@ -66,26 +64,71 @@ main {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px solid #dbe3ed;
+  gap: var(--pf-space-3);
+  padding-bottom: var(--pf-space-3);
+  border-bottom: 1px solid var(--pf-divider-subtle);
 }
 
-h1 { margin: 0; font-size: 1.25rem; }
-.health { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; }
-.health p { margin: 0; color: #46566b; font-size: 0.875rem; }
-.diagnostics { margin-top: 1.5rem; color: #46566b; font-size: .875rem; }
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: var(--pf-space-2);
+}
 
-button {
-  padding: 0.5rem 0.875rem;
-  border: 1px solid #aab8c9;
-  border-radius: 0.4rem;
-  background: #fff;
-  color: inherit;
-  font: inherit;
+h1 {
+  font-size: var(--pf-text-lg);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--pf-text-primary);
+}
+
+.brand-sub {
+  color: var(--pf-text-muted);
+  font-size: var(--pf-text-xs);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.app-footer {
+  margin-top: var(--pf-space-6);
+  padding-top: var(--pf-space-3);
+  border-top: 1px solid var(--pf-divider-subtle);
+}
+
+.diagnostics {
+  color: var(--pf-text-muted);
+  font-size: var(--pf-text-xs);
+}
+
+.diagnostics summary {
+  display: inline-flex;
+  align-items: center;
   cursor: pointer;
+  color: var(--pf-text-muted);
+  font-weight: 500;
 }
 
-button:disabled { cursor: default; opacity: 0.5; }
-button:focus-visible, input:focus-visible { outline: 2px solid #315f9d; outline-offset: 2px; }
+.diagnostics summary:hover {
+  color: var(--pf-text-secondary);
+}
+
+.health {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-space-3);
+  margin-top: var(--pf-space-2);
+}
+
+.health p {
+  color: var(--pf-text-secondary);
+  font-size: var(--pf-text-xs);
+}
+
+@media (max-width: 48rem) {
+  .app-shell {
+    padding: var(--pf-space-3) var(--pf-space-4) var(--pf-space-6);
+  }
+}
 </style>

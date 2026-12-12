@@ -65,40 +65,133 @@ onMounted(initialize)
   <CaseWorkspace v-if="mode === 'legacy'" />
   <template v-else-if="mode === 'staff'">
     <div v-if="staff" class="staff-bar">
-      <span>客服 {{ staff.actorId }}</span>
-      <button type="button" :disabled="busy" @click="logout">退出登录</button>
+      <span class="staff-identity">
+        <span class="staff-role">当前客服</span>
+        <code class="pf-mono staff-actor">{{ staff.actorId }}</code>
+      </span>
+      <button type="button" class="pf-btn-ghost staff-logout" :disabled="busy" @click="logout">退出登录</button>
     </div>
-    <form v-else class="staff-login" @submit.prevent="login">
-      <h2>客服登录</h2>
-      <label for="staff-username">账号</label>
-      <input id="staff-username" v-model="username" autocomplete="username" maxlength="64" required :disabled="busy">
-      <label for="staff-password">密码</label>
-      <input id="staff-password" v-model="password" type="password" autocomplete="current-password" required :disabled="busy">
-      <button type="submit" :disabled="busy">{{ busy ? '正在登录' : '登录' }}</button>
-    </form>
-    <p v-if="notice" role="alert">{{ notice }}</p>
+    <div v-else class="staff-login-wrap">
+      <form class="staff-login pf-surface" @submit.prevent="login">
+        <div class="login-heading">
+          <h2>客服登录</h2>
+          <p class="pf-muted">登录工单调查与人工复核工作台。</p>
+        </div>
+        <p v-if="notice" class="pf-notice pf-notice--error" role="alert">{{ notice }}</p>
+        <div class="field">
+          <label for="staff-username">账号</label>
+          <input id="staff-username" v-model="username" autocomplete="username" maxlength="64" required :disabled="busy">
+        </div>
+        <div class="field">
+          <label for="staff-password">密码</label>
+          <input id="staff-password" v-model="password" type="password" autocomplete="current-password" required :disabled="busy">
+        </div>
+        <button type="submit" class="pf-btn-primary login-submit" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
+      </form>
+    </div>
+    <p v-if="staff && notice" class="pf-notice pf-notice--error staff-notice" role="alert">{{ notice }}</p>
     <CaseWorkspace v-if="staff" :staff-credential="credential" />
   </template>
-  <p v-else-if="mode === 'checking'" role="status">正在检查登录状态。</p>
-  <div v-else>
-    <p role="alert">无法检查登录状态。</p>
+  <p v-else-if="mode === 'checking'" class="state-message pf-muted" role="status">正在检查登录状态…</p>
+  <div v-else class="state-fallback pf-surface">
+    <p class="pf-notice pf-notice--error" role="alert">无法检查登录状态，请确认服务连接后重试。</p>
     <button type="button" @click="initialize">重试</button>
   </div>
 </template>
 
 <style scoped>
-.staff-bar { display: flex; justify-content: flex-end; align-items: center; gap: 1rem; margin-top: 1rem; }
+.staff-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--pf-space-3);
+  padding: var(--pf-space-2) 0;
+  margin-bottom: var(--pf-space-3);
+  border-bottom: 1px solid var(--pf-divider-subtle);
+}
+
+.staff-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pf-space-2);
+  color: var(--pf-text-secondary);
+  font-size: var(--pf-text-xs);
+}
+
+.staff-role {
+  color: var(--pf-text-muted);
+}
+
+.staff-actor {
+  padding: 0.125rem 0.45rem;
+  border-radius: var(--pf-radius-xs);
+  background: var(--pf-bg-subtle);
+  color: var(--pf-text-primary);
+  font-size: var(--pf-text-xs);
+}
+
+.staff-logout {
+  min-height: 1.875rem;
+  padding: 0.25rem 0.65rem;
+  font-size: var(--pf-text-xs);
+}
+
+.staff-notice {
+  margin-bottom: var(--pf-space-3);
+}
+
+.staff-login-wrap {
+  padding: clamp(2rem, 8vh, 4.5rem) 0;
+}
+
 .staff-login {
   display: grid;
-  gap: 0.65rem;
-  max-width: 23rem;
-  margin: 2rem auto;
-  padding: 1.5rem;
-  border: 1px solid #dbe3ed;
-  border-radius: 0.65rem;
-  background: #fff;
+  gap: var(--pf-space-4);
+  max-width: 24rem;
+  margin: 0 auto;
+  padding: var(--pf-space-6);
+  box-shadow: var(--pf-shadow-elevated);
 }
-.staff-login h2 { margin: 0 0 0.5rem; }
-.staff-login input { min-width: 0; padding: 0.55rem; border: 1px solid #aab8c9; border-radius: 0.4rem; font: inherit; }
-.staff-login button { margin-top: 0.5rem; background: #244c7d; color: #fff; }
+
+.login-heading {
+  display: grid;
+  gap: var(--pf-space-1);
+}
+
+.login-heading h2 {
+  font-size: var(--pf-text-lg);
+  font-weight: 600;
+  color: var(--pf-text-primary);
+}
+
+.field {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.field label {
+  font-size: var(--pf-text-sm);
+  font-weight: 500;
+  color: var(--pf-text-secondary);
+}
+
+.login-submit {
+  width: 100%;
+  margin-top: var(--pf-space-1);
+  min-height: 2.375rem;
+}
+
+.state-message {
+  margin: var(--pf-space-6) 0;
+}
+
+.state-fallback {
+  display: grid;
+  gap: var(--pf-space-3);
+  justify-items: start;
+  max-width: 28rem;
+  margin: var(--pf-space-6) auto;
+  padding: var(--pf-space-5);
+}
 </style>
