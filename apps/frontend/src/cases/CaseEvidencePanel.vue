@@ -164,82 +164,230 @@ onUnmounted(() => {
   <section class="attachments" aria-labelledby="case-evidence-title">
     <div class="attachments-heading">
       <h4 id="case-evidence-title">证据附件</h4>
-      <button type="button" :disabled="busy" @click="refresh">刷新附件</button>
+      <button type="button" class="pf-btn-ghost refresh-btn" :disabled="busy" @click="refresh">刷新附件</button>
     </div>
-    <p v-if="notice" :class="{ failure: notice.error }" :role="notice.error ? 'alert' : 'status'">
+    <p v-if="notice" class="pf-notice" :class="{ 'pf-notice--error': notice.error }" :role="notice.error ? 'alert' : 'status'">
       {{ notice.text }}
     </p>
-    <p v-if="operationName === 'preview'" class="muted" role="status">正在加载图片…</p>
+    <p v-if="operationName === 'preview'" class="pf-muted" role="status">正在加载图片…</p>
     <form v-if="entries !== null" class="upload-form" @submit.prevent="upload">
-      <label for="case-evidence-file">选择证据文件</label>
-      <input
-        id="case-evidence-file"
-        ref="fileInput"
-        type="file"
-        accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
-        :aria-invalid="Boolean(fileError)" :aria-describedby="file ? 'case-evidence-help case-evidence-selection' : 'case-evidence-help'"
-        :disabled="busy"
-        @change="selectFile"
-      >
-      <p id="case-evidence-help" class="muted">PDF、PNG 或 JPEG，单个文件不超过 10 MiB。</p>
-      <p v-if="file" id="case-evidence-selection" :class="{ failure: fileError }" role="status">
-        {{ file.name }} · {{ sizeLabel(file.size) }} {{ fileError }}
+      <label for="case-evidence-file">上传证据文件</label>
+      <div class="upload-controls">
+        <input
+          id="case-evidence-file"
+          ref="fileInput"
+          type="file"
+          accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+          :aria-invalid="Boolean(fileError) || undefined"
+          :aria-describedby="file ? 'case-evidence-help case-evidence-selection' : 'case-evidence-help'"
+          :disabled="busy"
+          @change="selectFile"
+        >
+        <button type="submit" class="upload-submit" :disabled="busy || !file || Boolean(fileError)">
+          {{ operationName === 'upload' ? '正在上传…' : '上传附件' }}
+        </button>
+      </div>
+      <p id="case-evidence-help" class="pf-muted">支持 PDF、PNG 或 JPEG，单个文件不超过 10 MiB。</p>
+      <p v-if="file" id="case-evidence-selection" :class="fileError ? 'pf-field-error' : 'pf-muted'" role="status">
+        {{ file.name }} · <span class="pf-mono">{{ sizeLabel(file.size) }}</span> {{ fileError }}
       </p>
       <div v-if="operationName === 'upload'" class="upload-progress">
         <progress v-if="uploadProgress !== 100" max="100" :value="uploadProgress ?? undefined" aria-label="附件上传进度" />
-        <span v-if="uploadProgress !== null && uploadProgress < 100" aria-hidden="true">{{ uploadProgress }}%</span>
-        <p class="muted" role="status">{{ uploadProgress === 100 ? '文件已发送，正在等待服务器确认…' : '正在传输文件…' }}</p>
+        <span v-if="uploadProgress !== null && uploadProgress < 100" class="pf-mono progress-pct" aria-hidden="true">{{ uploadProgress }}%</span>
+        <p class="pf-muted" role="status">{{ uploadProgress === 100 ? '文件已发送，正在等待服务器确认…' : '正在传输文件…' }}</p>
       </div>
-      <button type="submit" :disabled="busy || !file || Boolean(fileError)">
-        {{ operationName === 'upload' ? '正在上传…' : '上传附件' }}
-      </button>
     </form>
-    <p v-if="entries === null && busy" class="muted" role="status">正在加载附件…</p>
-    <p v-else-if="unsupported" class="muted" role="status">本部署未启用附件。</p>
-    <p v-else-if="entries?.length === 0" class="muted">暂无附件。</p>
+    <p v-if="entries === null && busy" class="pf-muted" role="status">正在加载附件…</p>
+    <p v-else-if="unsupported" class="pf-muted" role="status">本部署未启用附件。</p>
+    <p v-else-if="entries?.length === 0" class="pf-muted">暂无附件。</p>
     <ul v-else-if="entries?.length" class="attachment-list">
       <li v-for="entry in entries" :key="entry.id">
         <div class="attachment-row">
           <div class="file-details">
-            <span>{{ entry.filename }}</span>
-            <small class="muted">{{ sizeLabel(entry.sizeBytes) }} · {{ entry.uploadedBy }}</small>
+            <span class="file-name">{{ entry.filename }}</span>
+            <span class="file-meta pf-muted">
+              <code class="pf-mono evidence-short-id" :aria-label="`证据编号 ${entry.id}`">{{ entry.id.slice(0, 8) }}</code>
+              <span aria-hidden="true">·</span>
+              <span class="pf-mono">{{ sizeLabel(entry.sizeBytes) }}</span>
+              <span aria-hidden="true">·</span>
+              <span>{{ entry.uploadedBy }}</span>
+            </span>
           </div>
           <div class="attachment-actions">
-            <button v-if="imageTypes.includes(entry.contentType)" type="button" :aria-expanded="preview?.id === entry.id"
+            <button
+              v-if="imageTypes.includes(entry.contentType)"
+              type="button"
+              class="row-btn"
+              :aria-expanded="preview?.id === entry.id"
               :aria-label="`${preview?.id === entry.id ? '关闭预览' : '预览'} ${entry.filename}`"
-              :disabled="busy" @click="togglePreview(entry)">
+              :disabled="busy"
+              @click="togglePreview(entry)"
+            >
               {{ preview?.id === entry.id ? '关闭预览' : '预览' }}
             </button>
-            <button type="button" :aria-label="`下载 ${entry.filename}`" :disabled="busy" @click="download(entry)">
+            <button type="button" class="row-btn" :aria-label="`下载 ${entry.filename}`" :disabled="busy" @click="download(entry)">
               下载
             </button>
           </div>
         </div>
-        <img v-if="preview?.id === entry.id" class="evidence-preview" :src="preview.url"
-          :alt="`证据图片：${entry.filename}`" @error="previewFailed">
+        <div v-if="preview?.id === entry.id" class="preview-frame">
+          <img
+            class="evidence-preview"
+            :src="preview.url"
+            :alt="`证据图片：${entry.filename}`"
+            @error="previewFailed"
+          >
+        </div>
       </li>
     </ul>
   </section>
 </template>
 
 <style scoped>
-.attachments { display: grid; gap: 0.85rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid #dbe3ed; }
-.attachments-heading, .attachment-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
-.attachment-row { flex-wrap: wrap; }
-.attachment-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-h4, p { margin: 0; }
-h4 { font-size: 1rem; }
-.upload-form { display: grid; gap: 0.45rem; }
-.upload-form label { font-size: 0.875rem; font-weight: 600; }
-.upload-form input { min-width: 0; width: 100%; font: inherit; }
-.upload-form button { justify-self: start; }
-.upload-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem 0.6rem; }
-.upload-progress progress { width: min(100%, 15rem); }
-.upload-progress p { flex-basis: 100%; }
-.attachment-list { list-style: none; padding: 0; margin: 0; }
-.attachment-list li { padding: 0.65rem 0; border-bottom: 1px solid #dbe3ed; }
-.file-details { min-width: 0; display: grid; gap: 0.2rem; overflow-wrap: anywhere; }
-.evidence-preview { display: block; max-width: 100%; max-height: 24rem; margin-top: 0.65rem; object-fit: contain; }
-.muted { color: #536278; font-size: 0.875rem; }
-.failure { color: #852c23; }
+.attachments {
+  display: grid;
+  gap: var(--pf-space-3);
+  padding-top: var(--pf-space-5);
+  border-top: 1px solid var(--pf-divider-subtle);
+}
+
+.attachments-heading,
+.attachment-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pf-space-3);
+}
+
+.attachment-row {
+  flex-wrap: wrap;
+}
+
+.attachments-heading h4 {
+  font-size: var(--pf-text-md);
+  font-weight: 600;
+  color: var(--pf-text-primary);
+}
+
+.refresh-btn {
+  min-height: 1.875rem;
+  padding: 0.25rem 0.6rem;
+  font-size: var(--pf-text-xs);
+}
+
+.upload-form {
+  display: grid;
+  gap: var(--pf-space-2);
+  padding: var(--pf-space-3) var(--pf-space-4);
+  border-radius: var(--pf-radius-sm);
+  background: var(--pf-bg-subtle);
+}
+
+.upload-form label {
+  font-size: var(--pf-text-sm);
+  font-weight: 500;
+  color: var(--pf-text-secondary);
+}
+
+.upload-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pf-space-3);
+}
+
+.upload-submit {
+  flex-shrink: 0;
+}
+
+.upload-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.65rem;
+}
+
+.upload-progress progress {
+  width: min(100%, 16rem);
+  accent-color: var(--pf-accent);
+}
+
+.progress-pct {
+  color: var(--pf-text-secondary);
+  font-size: var(--pf-text-xs);
+}
+
+.upload-progress p {
+  flex-basis: 100%;
+}
+
+.attachment-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-top: 1px solid var(--pf-divider-subtle);
+}
+
+.attachment-list li {
+  padding: var(--pf-space-3) 0;
+  border-bottom: 1px solid var(--pf-divider-subtle);
+}
+
+.file-details {
+  min-width: 0;
+  display: grid;
+  gap: 0.2rem;
+  overflow-wrap: anywhere;
+}
+
+.file-name {
+  color: var(--pf-text-primary);
+  font-size: var(--pf-text-sm);
+  font-weight: 500;
+}
+
+.file-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.evidence-short-id {
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--pf-radius-xs);
+  background: var(--pf-bg-subtle);
+  color: var(--pf-text-secondary);
+  font-size: var(--pf-text-xs);
+}
+
+.attachment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pf-space-2);
+}
+
+.row-btn {
+  min-height: 1.875rem;
+  padding: 0.25rem 0.65rem;
+  font-size: var(--pf-text-xs);
+}
+
+.preview-frame {
+  margin-top: var(--pf-space-3);
+  padding: var(--pf-space-2);
+  border: 1px solid var(--pf-divider-subtle);
+  border-radius: var(--pf-radius-sm);
+  background: var(--pf-bg-subtle);
+}
+
+.evidence-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 24rem;
+  margin: 0 auto;
+  object-fit: contain;
+  border-radius: var(--pf-radius-xs);
+}
 </style>
