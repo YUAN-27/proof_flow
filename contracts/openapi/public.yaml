@@ -281,12 +281,206 @@ paths:
           description: The case or attachment does not exist in the authenticated tenant
         '503':
           description: Evidence metadata or file storage is unavailable
+  /api/v1/cases/{caseId}/investigation-runs:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    get:
+      operationId: listInvestigationRuns
+      summary: List investigation runs for a case, newest first
+      security:
+        - staffSession: []
+        - caseBearer: []
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 1000000, default: 0}
+      responses:
+        '200':
+          description: A page ordered by creation time and then run ID, both descending
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationRunPage'
+        '400':
+          $ref: '#/components/responses/InvestigationBadRequest'
+        '401':
+          $ref: '#/components/responses/InvestigationUnauthorized'
+        '404':
+          $ref: '#/components/responses/InvestigationNotFound'
+        '503':
+          $ref: '#/components/responses/InvestigationUnavailable'
+    post:
+      operationId: createInvestigationRun
+      summary: Queue an investigation against the current evidence set
+      description: >
+        The server captures the current evidence-set version on first acceptance.
+        Reusing the same idempotency key for the same case within the tenant returns the same run.
+        Staff session requests must send the CSRF header returned by GET /api/v1/staff/csrf.
+      security:
+        - staffSession: []
+        - caseBearer: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '202':
+          description: Investigation accepted or previously accepted with the same key
+          headers:
+            Location:
+              description: URL of the investigation run
+              schema: {type: string, format: uri-reference}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationRun'
+        '400':
+          $ref: '#/components/responses/InvestigationBadRequest'
+        '401':
+          $ref: '#/components/responses/InvestigationUnauthorized'
+        '403':
+          $ref: '#/components/responses/InvestigationForbidden'
+        '404':
+          $ref: '#/components/responses/InvestigationNotFound'
+        '503':
+          $ref: '#/components/responses/InvestigationUnavailable'
+  /api/v1/cases/{caseId}/investigation-runs/{runId}:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+      - $ref: '#/components/parameters/InvestigationRunId'
+    get:
+      operationId: getInvestigationRun
+      summary: Read an investigation run and its status
+      security:
+        - staffSession: []
+        - caseBearer: []
+      responses:
+        '200':
+          description: Investigation run snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationRun'
+        '400':
+          $ref: '#/components/responses/InvestigationBadRequest'
+        '401':
+          $ref: '#/components/responses/InvestigationUnauthorized'
+        '404':
+          $ref: '#/components/responses/InvestigationNotFound'
+        '503':
+          $ref: '#/components/responses/InvestigationUnavailable'
+  /api/v1/cases/{caseId}/investigation-runs/{runId}/report:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+      - $ref: '#/components/parameters/InvestigationRunId'
+    get:
+      operationId: getInvestigationReport
+      summary: Read the current report for an investigation run
+      security:
+        - staffSession: []
+        - caseBearer: []
+      responses:
+        '200':
+          description: Published investigation report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationReport'
+        '400':
+          $ref: '#/components/responses/InvestigationBadRequest'
+        '401':
+          $ref: '#/components/responses/InvestigationUnauthorized'
+        '404':
+          $ref: '#/components/responses/InvestigationNotFound'
+        '409':
+          $ref: '#/components/responses/InvestigationReportNotReady'
+        '503':
+          $ref: '#/components/responses/InvestigationUnavailable'
+  /api/v1/cases/{caseId}/investigation-runs/{runId}/review:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+      - $ref: '#/components/parameters/InvestigationRunId'
+    get:
+      operationId: getInvestigationReview
+      summary: Read the review for the current report version
+      security:
+        - staffSession: []
+        - caseBearer: []
+      responses:
+        '200':
+          description: Review snapshot, including a pending review for a newly published report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationReview'
+        '400':
+          $ref: '#/components/responses/InvestigationBadRequest'
+        '401':
+          $ref: '#/components/responses/InvestigationUnauthorized'
+        '404':
+          $ref: '#/components/responses/InvestigationNotFound'
+        '409':
+          $ref: '#/components/responses/InvestigationReportNotReady'
+        '503':
+          $ref: '#/components/responses/InvestigationUnavailable'
+    put:
+      operationId: decideInvestigationReview
+      summary: Record a human review decision for the current report version
+      description: >
+        Only a pending review accepts a decision. The server checks both versions and
+        records the authenticated actor. Use the case status API to change the case lifecycle.
+        Staff session requests must send the CSRF header returned by GET /api/v1/staff/csrf.
+      security:
+        - staffSession: []
+        - caseBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvestigationReviewDecision'
+      responses:
+        '200':
+          description: Recorded review decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvestigationReview'
+        '400':
+          $ref: '#/components/responses/InvestigationBadRequest'
+        '401':
+          $ref: '#/components/responses/InvestigationUnauthorized'
+        '403':
+          $ref: '#/components/responses/InvestigationForbidden'
+        '404':
+          $ref: '#/components/responses/InvestigationNotFound'
+        '409':
+          description: No published report, a stale report or review version, or a review already decided
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/InvestigationProblem'
+                  - properties:
+                      code:
+                        enum: [REPORT_NOT_READY, VERSION_CONFLICT, REVIEW_ALREADY_DECIDED]
+        '503':
+          $ref: '#/components/responses/InvestigationUnavailable'
 components:
   securitySchemes:
     caseBearer:
       type: http
       scheme: bearer
       description: Opt-in local integration credential configured on the server
+    staffSession:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: Authenticated staff session when staff sign-in is enabled
   parameters:
     CaseId:
       in: path
@@ -295,6 +489,11 @@ components:
       schema:
         type: string
         format: uuid
+    InvestigationRunId:
+      in: path
+      name: runId
+      required: true
+      schema: {type: string, format: uuid}
   responses:
     CaseFound:
       description: Case snapshot
@@ -311,7 +510,240 @@ components:
             const: Bearer
     CaseNotFound:
       description: Case does not exist in the authenticated tenant
+    InvestigationBadRequest:
+      description: Invalid identifier, pagination, idempotency key, or request body
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/InvestigationProblem'
+              - properties:
+                  code: {const: INVALID_REQUEST}
+    InvestigationUnauthorized:
+      description: Missing, invalid, or expired credential for the configured authentication mode
+      headers:
+        WWW-Authenticate:
+          description: Bearer challenge in local integration mode
+          schema: {type: string, const: Bearer}
+    InvestigationForbidden:
+      description: Staff session write denied, including a missing or invalid CSRF token
+    InvestigationNotFound:
+      description: The case or run does not exist within the authenticated tenant and case scope
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/InvestigationProblem'
+              - properties:
+                  code: {enum: [CASE_NOT_FOUND, RUN_NOT_FOUND]}
+    InvestigationReportNotReady:
+      description: The run has no published report
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/InvestigationProblem'
+              - properties:
+                  code: {const: REPORT_NOT_READY}
+    InvestigationUnavailable:
+      description: Investigation persistence is temporarily unavailable
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/InvestigationProblem'
+              - properties:
+                  code: {const: STORAGE_UNAVAILABLE}
   schemas:
+    InvestigationRunStatus:
+      type: string
+      enum: [QUEUED, RUNNING, SUCCEEDED, FAILED]
+    InvestigationRunErrorCode:
+      type: string
+      enum: [TOOL_ERROR, VERIFICATION_FAILED, INTERNAL_ERROR]
+    InvestigationRun:
+      type: object
+      additionalProperties: false
+      required: [id, caseId, evidenceSetVersion, status, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        caseId: {type: string, format: uuid}
+        evidenceSetVersion:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Case evidence-set snapshot captured on acceptance. Zero denotes an empty set.
+        status:
+          $ref: '#/components/schemas/InvestigationRunStatus'
+        createdAt: {type: string, format: date-time}
+        errorCode:
+          $ref: '#/components/schemas/InvestigationRunErrorCode'
+      if:
+        properties:
+          status: {const: FAILED}
+      then:
+        required: [errorCode]
+      else:
+        not:
+          required: [errorCode]
+    InvestigationRunPage:
+      type: object
+      additionalProperties: false
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvestigationRun'
+        hasMore: {type: boolean}
+    EvidenceCitation:
+      type: object
+      additionalProperties: false
+      required: [evidenceId, version]
+      properties:
+        evidenceId:
+          type: string
+          format: uuid
+          description: Stable ID of the source attachment
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Exact extracted evidence version read by the run
+    Claim:
+      type: object
+      additionalProperties: false
+      required: [text, citations]
+      properties:
+        text: {type: string, minLength: 1}
+        citations:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/EvidenceCitation'
+    Gap:
+      type: object
+      additionalProperties: false
+      required: [id, description]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier unique within the report
+        description: {type: string, minLength: 1}
+    RequestEvidenceAction:
+      type: object
+      additionalProperties: false
+      required: [type, gapId, description]
+      properties:
+        type: {type: string, const: request_evidence}
+        gapId:
+          type: string
+          minLength: 1
+          description: ID of a gap in the same report
+        description:
+          type: string
+          minLength: 1
+          description: Evidence request proposed for staff review
+    InvestigationReport:
+      type: object
+      additionalProperties: false
+      required: [runId, version, claims, gaps, actions]
+      properties:
+        runId: {type: string, format: uuid}
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Revision of the report within the run
+        claims:
+          type: array
+          items:
+            $ref: '#/components/schemas/Claim'
+        gaps:
+          type: array
+          items:
+            $ref: '#/components/schemas/Gap'
+        actions:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequestEvidenceAction'
+      examples:
+        - runId: 7f3659dd-2b81-4411-8337-a738a7462c32
+          version: 1
+          claims:
+            - text: The order records serial number SN123.
+              citations:
+                - evidenceId: 9dfa69de-459d-4170-a452-6ee0948403f1
+                  version: 1
+          gaps:
+            - id: delivered-serial
+              description: Readable serial number of the delivered unit
+          actions:
+            - type: request_evidence
+              gapId: delivered-serial
+              description: Request a clear photo of the device label.
+    InvestigationReviewDecision:
+      type: object
+      additionalProperties: false
+      required: [reportVersion, expectedVersion, decision]
+      properties:
+        reportVersion: {type: integer, format: int64, minimum: 1}
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Review version read by the caller
+        decision:
+          type: string
+          enum: [APPROVED, CHANGES_REQUESTED]
+        note: {type: string, minLength: 1, maxLength: 2000}
+    InvestigationReview:
+      type: object
+      additionalProperties: false
+      required: [runId, reportVersion, version, status]
+      properties:
+        runId: {type: string, format: uuid}
+        reportVersion: {type: integer, format: int64, minimum: 1}
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Pending reviews start at version 1 and advance when decided
+        status:
+          type: string
+          enum: [PENDING, APPROVED, CHANGES_REQUESTED]
+        reviewedBy: {type: string, minLength: 1}
+        reviewedAt: {type: string, format: date-time}
+        note: {type: string, minLength: 1, maxLength: 2000}
+      if:
+        properties:
+          status: {const: PENDING}
+      then:
+        not:
+          anyOf:
+            - required: [reviewedBy]
+            - required: [reviewedAt]
+            - required: [note]
+      else:
+        required: [reviewedBy, reviewedAt]
+    InvestigationProblem:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum:
+            - INVALID_REQUEST
+            - CASE_NOT_FOUND
+            - RUN_NOT_FOUND
+            - REPORT_NOT_READY
+            - VERSION_CONFLICT
+            - REVIEW_ALREADY_DECIDED
+            - STORAGE_UNAVAILABLE
+        title: {type: string}
+        detail: {type: string}
     CaseEvidence:
       type: object
       required: [id, caseId, filename, contentType, sizeBytes, uploadedAt, uploadedBy]
