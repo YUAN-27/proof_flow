@@ -77,7 +77,7 @@ watch(() => selected.value?.id, () => {
 })
 
 watch(
-  [() => selected.value?.title, () => selected.value?.description, titleExpanded, descriptionExpanded],
+  [() => selected.value?.id, () => selected.value?.title, () => selected.value?.description, titleExpanded, descriptionExpanded],
   async () => {
     await nextTick()
     measureOverflow()
@@ -344,6 +344,7 @@ function advanceCase() {
               </span>
               <span class="investigation-summary-meta">
                 <span class="pf-badge pf-badge--neutral ai-state-pill">待接入</span>
+                <span class="disclosure-chevron" aria-hidden="true">▸</span>
               </span>
             </summary>
             <div class="investigation-body">
@@ -460,6 +461,12 @@ function advanceCase() {
   background: var(--pf-bg-hover);
 }
 
+.create-summary:focus-visible {
+  outline: 2px solid var(--pf-control-border-focus);
+  outline-offset: -2px;
+  border-radius: var(--pf-radius-md) var(--pf-radius-md) 0 0;
+}
+
 .create-summary-hint {
   color: var(--pf-text-secondary);
   font-size: var(--pf-text-xs);
@@ -525,6 +532,7 @@ function advanceCase() {
 .detail {
   padding: var(--pf-space-5) var(--pf-space-6);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--pf-space-5);
   align-content: start;
 }
@@ -613,6 +621,7 @@ function advanceCase() {
 /* [2] 辅助元信息带 */
 .detail-meta-band {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--pf-space-3);
   padding-top: var(--pf-space-4);
   border-top: 1px solid var(--pf-divider-subtle);
@@ -686,6 +695,7 @@ function advanceCase() {
 /* [3] 问题描述 */
 .detail-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--pf-space-2);
   justify-items: start;
   padding-top: var(--pf-space-4);
@@ -772,6 +782,12 @@ function advanceCase() {
   display: none;
 }
 
+.investigation-summary:focus-visible {
+  outline: 2px solid var(--pf-control-border-focus);
+  outline-offset: -2px;
+  border-radius: var(--pf-radius-sm);
+}
+
 .investigation-title-group {
   display: inline-flex;
   align-items: center;
@@ -800,10 +816,23 @@ function advanceCase() {
   font-weight: 500;
 }
 
+.disclosure-chevron {
+  display: inline-block;
+  color: var(--pf-text-muted);
+  font-size: 0.75rem;
+  line-height: 1;
+  transition: transform var(--pf-duration-fast) var(--pf-ease);
+}
+
+.investigation-details[open] .disclosure-chevron {
+  transform: rotate(90deg);
+}
+
 .investigation-body {
   padding: 0 var(--pf-space-4) var(--pf-space-4);
   border-top: 1px solid var(--pf-divider-subtle);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--pf-space-4);
 }
 
@@ -817,10 +846,28 @@ function advanceCase() {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  list-style: none;
   cursor: pointer;
   color: var(--pf-text-secondary);
   font-size: var(--pf-text-sm);
   font-weight: 600;
+}
+
+.audit-summary::-webkit-details-marker {
+  display: none;
+}
+
+.audit-summary::before {
+  content: '▸';
+  display: inline-block;
+  font-size: 0.75rem;
+  line-height: 1;
+  color: var(--pf-text-muted);
+  transition: transform var(--pf-duration-fast) var(--pf-ease);
+}
+
+.audit-details[open] > .audit-summary::before {
+  transform: rotate(90deg);
 }
 
 .audit-summary:hover {
@@ -854,7 +901,7 @@ function advanceCase() {
   }
 
   .workspace-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .detail {

@@ -304,6 +304,7 @@ input[type='file']:disabled::file-selector-button {
   background: var(--pf-success-bg);
   color: var(--pf-success-text);
   font-size: var(--pf-text-sm);
+  overflow-wrap: anywhere;
 }
 
 .pf-notice--error {

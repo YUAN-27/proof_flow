@@ -117,9 +117,9 @@ function formatTime(value) {
                   v-for="citation in claim.citations"
                   :key="citation.evidenceId + ':' + citation.version"
                   class="citation-chip pf-mono"
-                  :aria-label="`证据 ${citation.evidenceId} 版本 ${citation.version}`"
                 >
-                  {{ citation.evidenceId.slice(0, 8) }} · v{{ citation.version }}
+                  <span aria-hidden="true">{{ citation.evidenceId.slice(0, 8) }} · v{{ citation.version }}</span>
+                  <span class="pf-sr-only">证据 {{ citation.evidenceId }} 版本 {{ citation.version }}</span>
                 </span>
               </div>
             </li>
@@ -159,6 +159,7 @@ function formatTime(value) {
   padding-top: var(--pf-space-3);
   border-top: 1px solid var(--pf-divider-subtle);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--pf-space-3);
 }
 
@@ -226,10 +227,12 @@ h5 {
 .stale-review-detail {
   margin-left: var(--pf-space-2);
   color: var(--pf-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .ai-findings {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--pf-space-3);
   padding-left: var(--pf-space-3);
   border-left: 2px solid var(--pf-accent);
@@ -249,6 +252,7 @@ h5 {
 
 .finding-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--pf-space-2);
 }
 

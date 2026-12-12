@@ -104,9 +104,27 @@ h1 {
 .diagnostics summary {
   display: inline-flex;
   align-items: center;
+  gap: 0.35rem;
+  list-style: none;
   cursor: pointer;
   color: var(--pf-text-muted);
   font-weight: 500;
+}
+
+.diagnostics summary::-webkit-details-marker {
+  display: none;
+}
+
+.diagnostics summary::before {
+  content: '▸';
+  display: inline-block;
+  font-size: 0.75rem;
+  line-height: 1;
+  transition: transform var(--pf-duration-fast) var(--pf-ease);
+}
+
+.diagnostics[open] > summary::before {
+  transform: rotate(90deg);
 }
 
 .diagnostics summary:hover {

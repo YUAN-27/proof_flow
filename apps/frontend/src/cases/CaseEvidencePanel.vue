@@ -188,7 +188,7 @@ onUnmounted(() => {
         </button>
       </div>
       <p id="case-evidence-help" class="pf-muted">支持 PDF、PNG 或 JPEG，单个文件不超过 10 MiB。</p>
-      <p v-if="file" id="case-evidence-selection" :class="fileError ? 'pf-field-error' : 'pf-muted'" role="status">
+      <p v-if="file" id="case-evidence-selection" class="file-selection" :class="fileError ? 'pf-field-error' : 'pf-muted'" role="status">
         {{ file.name }} · <span class="pf-mono">{{ sizeLabel(file.size) }}</span> {{ fileError }}
       </p>
       <div v-if="operationName === 'upload'" class="upload-progress">
@@ -206,7 +206,10 @@ onUnmounted(() => {
           <div class="file-details">
             <span class="file-name">{{ entry.filename }}</span>
             <span class="file-meta pf-muted">
-              <code class="pf-mono evidence-short-id" :aria-label="`证据编号 ${entry.id}`">{{ entry.id.slice(0, 8) }}</code>
+              <code class="pf-mono evidence-short-id">
+                <span aria-hidden="true">{{ entry.id.slice(0, 8) }}</span>
+                <span class="pf-sr-only">证据编号 {{ entry.id }}</span>
+              </code>
               <span aria-hidden="true">·</span>
               <span class="pf-mono">{{ sizeLabel(entry.sizeBytes) }}</span>
               <span aria-hidden="true">·</span>
@@ -246,6 +249,7 @@ onUnmounted(() => {
 <style scoped>
 .attachments {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--pf-space-3);
   padding-top: var(--pf-space-5);
   border-top: 1px solid var(--pf-divider-subtle);
@@ -277,10 +281,15 @@ onUnmounted(() => {
 
 .upload-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--pf-space-2);
   padding: var(--pf-space-3) var(--pf-space-4);
   border-radius: var(--pf-radius-sm);
   background: var(--pf-bg-subtle);
+}
+
+.file-selection {
+  overflow-wrap: anywhere;
 }
 
 .upload-form label {

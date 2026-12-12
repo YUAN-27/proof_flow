@@ -15,7 +15,7 @@ const queueRoot = ref(null)
 
 function focusSelection() {
   const heading = queueRoot.value?.querySelector('#queue-title')
-  const selected = queueRoot.value?.querySelector('button[aria-current="true"]')
+  const selected = queueRoot.value?.querySelector('button[aria-current="true"]:not(:disabled)')
   const target = selected || heading
   target?.focus()
 }

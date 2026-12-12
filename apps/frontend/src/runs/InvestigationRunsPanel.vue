@@ -59,7 +59,7 @@ function formatTime(value) {
               </template>
             </span>
           </div>
-          <p v-if="run.errorCode" class="run-error pf-field-error" role="alert">
+          <p v-if="run.errorCode" class="run-error pf-field-error">
             调查运行失败：{{ runErrorLabels[run.errorCode] ?? run.errorCode }}
           </p>
         </li>
