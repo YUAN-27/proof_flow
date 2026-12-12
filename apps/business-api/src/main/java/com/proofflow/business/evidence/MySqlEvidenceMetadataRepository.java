@@ -1,15 +1,12 @@
 package com.proofflow.business.evidence;
 
-import javax.sql.DataSource;
+import com.proofflow.business.db.DatabaseAccessException;
+import com.proofflow.business.db.DatabaseService;
+import com.proofflow.business.db.DbParams;
+import com.proofflow.business.db.DbRow;
+
 import java.nio.charset.StandardCharsets;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -18,15 +15,15 @@ import java.util.UUID;
 /** Stores metadata for objects that have already been written to object storage. */
 final class MySqlEvidenceMetadataRepository {
     private static final String SELECT_FOR_CASE = """
-        SELECT BIN_TO_UUID(evidence_id) AS evidence_uuid, filename, content_type, size_bytes,
-               uploaded_at, uploaded_by, object_key
-        FROM case_evidence WHERE tenant_id = ? AND case_id = UUID_TO_BIN(?)
+        SELECT evidence_id, filename, content_type, size_bytes, uploaded_at, uploaded_by, object_key
+        FROM case_evidence
+        WHERE tenant_id = :tenantId AND case_id = :caseId
         """;
 
-    private final DataSource dataSource;
+    private final DatabaseService db;
 
-    MySqlEvidenceMetadataRepository(DataSource dataSource) {
-        this.dataSource = Objects.requireNonNull(dataSource, "dataSource");
+    MySqlEvidenceMetadataRepository(DatabaseService db) {
+        this.db = Objects.requireNonNull(db, "db");
     }
 
     void insert(String tenantId, Entry entry) {
@@ -34,66 +31,60 @@ final class MySqlEvidenceMetadataRepository {
         if (!StandardCharsets.UTF_8.newEncoder().canEncode(entry.objectKey()) || objectKey.length > 255) {
             throw new IllegalArgumentException("Evidence object key must fit in 255 UTF-8 bytes");
         }
-        try (var connection = dataSource.getConnection(); var statement = connection.prepareStatement("""
-            INSERT INTO case_evidence
-                (tenant_id, case_id, evidence_id, filename, content_type, size_bytes, uploaded_at, uploaded_by, object_key)
-            VALUES (?, UUID_TO_BIN(?), UUID_TO_BIN(?), ?, ?, ?, ?, ?, ?)
-            """)) {
-            connection.setAutoCommit(true);
-            bindCase(statement, tenantId, entry.caseId());
-            statement.setString(3, entry.id().toString());
-            statement.setString(4, entry.filename());
-            statement.setString(5, entry.contentType());
-            statement.setLong(6, entry.sizeBytes());
-            var uploadedAt = entry.uploadedAt().truncatedTo(ChronoUnit.MICROS);
-            statement.setObject(7, LocalDateTime.ofInstant(uploadedAt, ZoneOffset.UTC));
-            statement.setString(8, entry.uploadedBy());
-            statement.setBytes(9, objectKey);
-            statement.executeUpdate();
-        } catch (SQLException error) {
-            throw new EvidenceStorageException("Could not insert case evidence metadata", error);
+        try {
+            db.insert("case_evidence", DbParams.of("tenant_id", tenantId)
+                .uuidBytes("case_id", entry.caseId())
+                .uuidBytes("evidence_id", entry.id())
+                .add("filename", entry.filename())
+                .add("content_type", entry.contentType())
+                .add("size_bytes", entry.sizeBytes())
+                .utcMicros("uploaded_at", entry.uploadedAt())
+                .add("uploaded_by", entry.uploadedBy())
+                .utf8Bytes("object_key", entry.objectKey()));
+        } catch (DatabaseAccessException error) {
+            throw new EvidenceStorageException("Could not insert case evidence metadata", causeOf(error));
         }
     }
 
     List<Entry> list(String tenantId, UUID caseId) {
-        try (var connection = dataSource.getConnection();
-             var statement = connection.prepareStatement(SELECT_FOR_CASE + "ORDER BY uploaded_at, evidence_id")) {
-            bindCase(statement, tenantId, caseId);
-            try (var rows = statement.executeQuery()) {
-                var entries = new ArrayList<Entry>();
-                while (rows.next()) {
-                    entries.add(readEntry(caseId, rows));
-                }
-                return List.copyOf(entries);
-            }
-        } catch (SQLException error) {
-            throw new EvidenceStorageException("Could not list case evidence metadata", error);
+        try {
+            return db.queryList(
+                SELECT_FOR_CASE + " ORDER BY uploaded_at, evidence_id",
+                DbParams.of("tenantId", tenantId).uuidBytes("caseId", caseId),
+                row -> readEntry(caseId, row)
+            );
+        } catch (DatabaseAccessException error) {
+            throw new EvidenceStorageException("Could not list case evidence metadata", causeOf(error));
         }
     }
 
     Optional<Entry> find(String tenantId, UUID caseId, UUID evidenceId) {
-        try (var connection = dataSource.getConnection();
-             var statement = connection.prepareStatement(SELECT_FOR_CASE + "AND evidence_id = UUID_TO_BIN(?)")) {
-            bindCase(statement, tenantId, caseId);
-            statement.setString(3, evidenceId.toString());
-            try (var rows = statement.executeQuery()) {
-                return rows.next() ? Optional.of(readEntry(caseId, rows)) : Optional.empty();
-            }
-        } catch (SQLException error) {
-            throw new EvidenceStorageException("Could not read case evidence metadata", error);
+        try {
+            return db.queryOne(
+                SELECT_FOR_CASE + " AND evidence_id = :evidenceId",
+                DbParams.of("tenantId", tenantId).uuidBytes("caseId", caseId).uuidBytes("evidenceId", evidenceId),
+                row -> readEntry(caseId, row)
+            );
+        } catch (DatabaseAccessException error) {
+            throw new EvidenceStorageException("Could not read case evidence metadata", causeOf(error));
         }
     }
 
-    private static void bindCase(PreparedStatement statement, String tenantId, UUID caseId) throws SQLException {
-        statement.setString(1, tenantId);
-        statement.setString(2, caseId.toString());
+    private static Throwable causeOf(DatabaseAccessException error) {
+        return error.getCause() != null ? error.getCause() : error;
     }
 
-    private static Entry readEntry(UUID caseId, ResultSet rows) throws SQLException {
-        return new Entry(UUID.fromString(rows.getString("evidence_uuid")), caseId, rows.getString("filename"),
-            rows.getString("content_type"), rows.getLong("size_bytes"),
-            rows.getObject("uploaded_at", LocalDateTime.class).toInstant(ZoneOffset.UTC), rows.getString("uploaded_by"),
-            new String(rows.getBytes("object_key"), StandardCharsets.UTF_8));
+    private static Entry readEntry(UUID caseId, DbRow row) {
+        return new Entry(
+            row.uuidBytes("evidence_id"),
+            caseId,
+            row.string("filename"),
+            row.string("content_type"),
+            row.longValue("size_bytes"),
+            row.utcInstant("uploaded_at"),
+            row.string("uploaded_by"),
+            row.utf8String("object_key")
+        );
     }
 
     record Entry(UUID id, UUID caseId, String filename, String contentType, long sizeBytes, Instant uploadedAt,
