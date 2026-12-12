@@ -8,6 +8,8 @@ const props = defineProps({
   states: { type: Object, required: true },
   version: { type: Number, required: true },
 })
+const emit = defineEmits(['count-change'])
+
 const entries = ref(null)
 const error = ref(false)
 const retry = ref(0)
@@ -18,11 +20,18 @@ watch([() => props.caseId, () => props.version, () => props.credential, retry], 
   onCleanup(() => request.abort())
   error.value = false
   entries.value = null
+  emit('count-change', null)
   try {
     const history = await readCaseAudit(props.credential, props.caseId, request.signal)
-    if (!request.signal.aborted) entries.value = history
+    if (!request.signal.aborted) {
+      entries.value = history
+      emit('count-change', history.length)
+    }
   } catch {
-    if (!request.signal.aborted) error.value = true
+    if (!request.signal.aborted) {
+      error.value = true
+      emit('count-change', null)
+    }
   }
 }, { immediate: true })
 
@@ -34,28 +43,85 @@ function action(entry) {
 </script>
 
 <template>
-  <section class="timeline" aria-labelledby="timeline-title">
-    <h4 id="timeline-title">处理历史</h4>
-    <div v-if="error">
-      <p role="alert">处理历史暂不可用。</p>
-      <button type="button" @click="retry++">重试</button>
+  <section class="timeline" aria-label="处理历史记录">
+    <div v-if="error" class="timeline-error">
+      <p class="pf-field-error" role="alert">处理历史暂不可用。</p>
+      <button type="button" class="retry-btn" @click="retry++">重试</button>
     </div>
-    <p v-else-if="!entries" role="status">正在加载处理历史…</p>
-    <p v-else-if="!entries.length">暂无处理记录。</p>
-    <ol v-else>
+    <p v-else-if="!entries" class="pf-muted" role="status">正在加载处理历史…</p>
+    <p v-else-if="!entries.length" class="pf-muted">暂无处理记录。</p>
+    <ol v-else class="timeline-list">
       <li v-for="entry in entries" :key="entry.version">
-        <strong>{{ action(entry) }}</strong>
-        <span>{{ entry.actorId }} · <time :datetime="entry.occurredAt">{{ formatter.format(new Date(entry.occurredAt)) }}</time></span>
+        <strong class="timeline-action">{{ action(entry) }}</strong>
+        <span class="timeline-meta">
+          <span class="pf-mono">{{ entry.actorId }}</span>
+          <span aria-hidden="true">·</span>
+          <time class="pf-mono" :datetime="entry.occurredAt">{{ formatter.format(new Date(entry.occurredAt)) }}</time>
+        </span>
       </li>
     </ol>
   </section>
 </template>
 
 <style scoped>
-.timeline { margin-top: 1.35rem; padding-top: 1rem; border-top: 1px solid #dbe3ed; }
-h4 { margin: 0; font-size: 1rem; }
-p, span { color: #46566b; font-size: .875rem; }
-ol { list-style: none; margin: .75rem 0 0; padding-left: .8rem; border-left: 2px solid #bfd4ed; }
-li { padding-bottom: .6rem; overflow-wrap: anywhere; }
-span { display: block; }
+.timeline {
+  padding-top: var(--pf-space-3);
+}
+
+.timeline-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-space-3);
+}
+
+.retry-btn {
+  min-height: 1.875rem;
+  padding: 0.25rem 0.7rem;
+  font-size: var(--pf-text-xs);
+}
+
+.timeline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 var(--pf-space-4);
+  border-left: 2px solid var(--pf-divider-strong);
+  display: grid;
+  gap: var(--pf-space-3);
+}
+
+.timeline-list li {
+  position: relative;
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.timeline-list li::before {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--pf-space-4) - 0.3125rem);
+  top: 0.42rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--pf-radius-pill);
+  background: var(--pf-control-border);
+  box-shadow: 0 0 0 2px var(--pf-bg-surface);
+}
+
+.timeline-action {
+  color: var(--pf-text-primary);
+  font-size: var(--pf-text-sm);
+  font-weight: 600;
+}
+
+.timeline-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--pf-text-muted);
+  font-size: var(--pf-text-xs);
+}
 </style>
