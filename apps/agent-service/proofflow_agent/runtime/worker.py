@@ -10,9 +10,12 @@ from uuid import UUID
 import httpx
 from pydantic import AwareDatetime, ValidationError
 
+from proofflow_agent.adapters.deepseek import DeepSeekMessages
+from proofflow_agent.checkpoint.decisions import RecordedModel
 from proofflow_agent.adapters.java_http import JavaHttpTools, LeaseLost, retryable_request
 from proofflow_agent.checkpoint.store import CheckpointConflict, JsonCheckpointStore, MemoryCheckpointStore
 from proofflow_agent.context.builder import ContextBudget, ContextBuilder
+from proofflow_agent.planner.model import ModelPolicy, ModelProvider
 from proofflow_agent.planner.evidence import EvidencePlanner
 from proofflow_agent.runtime.investigation import InvestigationRuntime, RunResult
 from proofflow_agent.schemas.report import AgentModel, EvidenceSetVersion, PositiveVersion, RunErrorCode
@@ -65,6 +68,7 @@ async def _run_with_heartbeat(
 async def work_once(
     client: httpx.AsyncClient, token: str, *, budget: ContextBudget = ContextBudget(),
     checkpoint_dir: Path | None = None, heartbeat_interval: float = 40,
+    provider: DeepSeekMessages | None = None,
 ) -> bool:
     auth = {"Authorization": f"Bearer {token}"}
     response = await client.post(f"{JOBS}/claim", headers=auth, follow_redirects=False)
@@ -76,13 +80,20 @@ async def work_once(
         "X-Job-Id": str(lease.job_id), "X-Job-Version": str(lease.job_version),
     })
     # Reclaims change the fencing version, not the identity of the frozen inputs.
-    store = MemoryCheckpointStore() if checkpoint_dir is None else JsonCheckpointStore(
-        checkpoint_dir / f"{lease.job_id}-{lease.case_id}-{lease.evidence_set_version}"
-    )
+    journal = None
+    model: ModelProvider | None = provider
+    if checkpoint_dir is None:
+        store = MemoryCheckpointStore()
+    else:
+        directory = checkpoint_dir / f"{lease.job_id}-{lease.case_id}-{lease.evidence_set_version}"
+        store = JsonCheckpointStore(directory)
+        if provider is not None:
+            journal = RecordedModel(provider, directory / f"{lease.run_id}.decisions.json", provider.model)
+            model = journal
     runtime = InvestigationRuntime(
         EvidencePlanner(
             case_id=str(lease.case_id), snapshot=lease.evidence_set_version,
-            builder=ContextBuilder(budget),
+            builder=ContextBuilder(budget), policy=ModelPolicy(model) if model is not None else None,
         ),
         ToolRegistry(tools), store, verifier=ExactVersionVerifier(),
     )
@@ -118,19 +129,27 @@ async def work_once(
     if response.status_code == 204 and isinstance(store, JsonCheckpointStore):
         try:
             store.discard(str(lease.run_id))
+            if journal is not None:
+                journal.discard()
         except OSError:
             log.warning("Could not clean up acknowledged checkpoint")
     return True
 
 
-async def serve(*, once: bool, budget: ContextBudget = ContextBudget()) -> None:
+async def serve(*, once: bool, budget: ContextBudget = ContextBudget(), llm: bool = False) -> None:
     token = os.environ["PROOFFLOW_WORKER_TOKEN"]
     directory = os.environ.get("PROOFFLOW_CHECKPOINT_DIR")
     checkpoint_dir = Path(directory) if directory else None
-    async with httpx.AsyncClient(base_url=os.environ["PROOFFLOW_BUSINESS_URL"], timeout=10) as client:
+    async with (
+        httpx.AsyncClient(base_url=os.environ["PROOFFLOW_BUSINESS_URL"], timeout=10) as client,
+        httpx.AsyncClient() as inference,
+    ):
+        provider = DeepSeekMessages.configured(inference) if llm else None
         while True:
             try:
-                processed = await work_once(client, token, budget=budget, checkpoint_dir=checkpoint_dir)
+                processed = await work_once(
+                    client, token, budget=budget, checkpoint_dir=checkpoint_dir, provider=provider,
+                )
             except httpx.HTTPError as exc:
                 if once or (isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500):
                     raise
@@ -144,8 +163,9 @@ async def serve(*, once: bool, budget: ContextBudget = ContextBudget()) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--llm", action="store_true", help="Send case and evidence data to DeepSeek")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--context-tokens", type=int, default=ContextBudget().max_tokens)
     parser.add_argument("--reserve-tokens", type=int, default=ContextBudget().reserve_tokens)
     args = parser.parse_args()
-    asyncio.run(serve(once=args.once, budget=ContextBudget(args.context_tokens, args.reserve_tokens)))
+    asyncio.run(serve(once=args.once, llm=args.llm, budget=ContextBudget(args.context_tokens, args.reserve_tokens)))

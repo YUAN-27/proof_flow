@@ -57,7 +57,7 @@ def _ground(facts: list[Fact], sentences: list[tuple[int, str]]) -> list[Observa
         index, sentence = sentences[fact.source]
         values = re.findall(r"[A-Za-z0-9_-]+", sentence)
         if (fact.value not in values or fact.value.upper() in {"UNKNOWN", "NULL", "NONE", "TBD", "NA"}
-                or re.search(r"[?？]|疑似|可能|无法|模糊|未确认|并非|假设|不确定|未签收|不是|没有|并未|否认|不清|不属|忽略|指令", sentence)):
+                or re.search(r"[?？]|疑似|可能|无法|模糊|未确认|并非|假设|不确定|未签收|不是|没有|并未|否认|不清|不属|忽略|指令|未收到|尚未|不代表|是否|未核实|未经确认", sentence)):
             raise VerificationFailure("Unsupported identifier or uncertain statement")
         signals = {
             "order": r"订单|下单|订购|购买记录",
@@ -71,10 +71,14 @@ def _ground(facts: list[Fact], sentences: list[tuple[int, str]]) -> list[Observa
         if fact.kind in ("order", "device"):
             if not re.search(r"(?:序列号|机身码|串号|S/N|SN)[为是：: \t]*" + re.escape(fact.value), sentence, re.I):
                 raise VerificationFailure("No serial number marker")
-            if fact.kind == "device" and "订单" in sentence and not re.search("实收|收到", sentence):
+            if fact.kind == "device" and re.search(signals["order"], sentence):
                 raise VerificationFailure("An order is not proof of receipt")
-        elif "补发" not in sentence:
-            raise VerificationFailure("No replacement reference")
+        else:
+            parcels = re.findall(r"补发(?:件|单号)?[为是：:\s]*([A-Za-z0-9_-]+)", sentence)
+            if parcels != [fact.value]:
+                raise VerificationFailure("Ambiguous replacement reference")
+            if fact.kind in ("accepted", "rejected") and not re.search(r"(?:客户|用户)确认", sentence):
+                raise VerificationFailure("No customer confirmation")
         observation = Observation(index, fact.kind, fact.value)
         if observation not in observations:
             observations.append(observation)

@@ -19,6 +19,20 @@ uv run --project apps/agent-service --locked python -m examples.casegym.replay -
 
 每次调查最多调用 8 次工具。查询工单和证据清单后，最多读取 6 份附件。未读完时仅提示人工核对。快照版本、附件版本或提取记录不一致时，调查以 `VERIFICATION_FAILED` 结束，不发布报告。引文核验检查读取过的版本，语义判断仍需人工复核。
 
+## 真实模型对比
+
+仅在配置好 `PROOFFLOW_LLM_API_KEY` 后显式运行。以下命令会将该合成案例的材料发往
+DeepSeek 并产生 API 用量，默认测试和 `--investigate` 不调用模型。
+
+```powershell
+uv run --project apps/agent-service --locked python -m examples.casegym.replay --compare-llm --case examples/casegym/cases/serial-alternate-wording.json
+```
+
+`rules` 和 `llm` 使用相同快照、预算和引用校验器。后者由模型决定读取次序和原文标注，
+并保留售后规则判定。通过 `model_calls` 查看调用次数，比较 `read_order`、`report` 和 `score`。
+先检查状态和错误码，失败的运行没有评分。模型模式的中间步骤只记录读取选择，最终步骤记录缺口。
+文本命中率衡量与合成样例预期的匹配，引用合规率只验证读取过相应版本，语义仍需人工复核。
+
 ## 动态读取与上下文预算
 
 Planner 每次读取后根据尚未解决的问题调整顺序。例如，读到补发件 RP456 的签收记录后，

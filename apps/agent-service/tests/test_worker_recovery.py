@@ -5,6 +5,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from proofflow_agent.adapters.deepseek import DeepSeekMessages
 from proofflow_agent.runtime.worker import JOBS, work_once
 
 
@@ -52,11 +53,73 @@ class JavaFixture:
         raise AssertionError(path)
 
 
-async def attempt(handle, directory, interval=40):
+async def attempt(handle, directory, interval=40, *, provider=None):
     async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(handle)) as client:
         return await asyncio.wait_for(
-            work_once(client, str(uuid4()), checkpoint_dir=directory, heartbeat_interval=interval), timeout=5,
+            work_once(client, str(uuid4()), checkpoint_dir=directory, heartbeat_interval=interval, provider=provider), timeout=5,
         )
+
+
+def test_llm_recovery_replays_logged_choices_without_rebilling_or_leaking_java_headers(tmp_path):
+    java = JavaFixture()
+    requests = []
+
+    def messages(request):
+        assert request.url.host == "api.deepseek.com"
+        assert "X-Job-Id" not in request.headers
+        data = json.loads(json.loads(request.content)["messages"][0]["content"])
+        requests.append(data)
+        if data["pending"]:
+            name = "read_evidence"
+            arguments = {"index": len(data["pending"]) - 1}
+        else:
+            name = "submit_findings"
+            arguments = {"facts": [{"source": 0, "kind": "device", "value": "SN987"}]}
+        return httpx.Response(200, json={
+            "stop_reason": "tool_use", "content": [{"type": "tool_use", "name": name, "input": arguments}],
+        })
+
+    async def interrupted(request):
+        if java.items[0]["evidenceId"] in request.url.path:
+            raise asyncio.CancelledError
+        return await java.handle(request)
+
+    async def lost_response(request):
+        response = await java.handle(request)
+        if request.url.path.endswith("/complete"):
+            raise httpx.ReadTimeout("no reply")
+        return response
+
+    async def launch(handle):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(messages)) as inference:
+            provider = DeepSeekMessages(inference, token=str(uuid4()), model="test")
+            return await attempt(handle, tmp_path, provider=provider)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(launch(interrupted))
+    assert len(requests) == 2
+    assert requests[1]["sentences"][0]["text"] == "实收设备序列号为 SN987"
+    with pytest.raises(httpx.ReadTimeout):
+        asyncio.run(launch(lost_response))
+    assert len(requests) == 3
+    assert asyncio.run(launch(java.handle))
+    assert len(requests) == 3
+    assert java.results[0]["report"] == java.results[1]["report"]
+    assert java.results[-1]["jobVersion"] == 4
+    assert not list(tmp_path.rglob("*.json"))
+
+
+def test_model_failure_reports_internal_error_without_publishing_a_rule_result(tmp_path):
+    java = JavaFixture()
+
+    async def launch():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(503))) as client:
+            provider = DeepSeekMessages(client, token=str(uuid4()), model="test")
+            return await attempt(java.handle, tmp_path, provider=provider)
+
+    assert asyncio.run(launch())
+    assert java.results[0]["errorCode"] == "INTERNAL_ERROR"
+    assert "report" not in java.results[0]
 
 
 def test_reclaim_reuses_the_read_prefix_and_revalidates_citations(tmp_path):
