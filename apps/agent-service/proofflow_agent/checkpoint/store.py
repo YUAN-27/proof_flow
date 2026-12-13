@@ -81,6 +81,11 @@ class JsonCheckpointStore(CheckpointStore):
         with self._lock:
             return self._read(self._path(run_id))
 
+    def discard(self, run_id: str) -> None:
+        """Remove only the acknowledged run in this worker's private directory."""
+        with self._lock:
+            self._path(run_id).unlink(missing_ok=True)
+
     def save(self, checkpoint: RunCheckpoint) -> None:
         path = self._path(checkpoint.run_id)
         with self._lock:

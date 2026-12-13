@@ -1,5 +1,6 @@
 """HTTP adapter for the run-scoped Java tool endpoints."""
 
+import asyncio
 from collections.abc import Mapping
 from uuid import UUID
 
@@ -18,6 +19,30 @@ from proofflow_agent.tools.models import (
     ToolError,
     ToolErrorCode,
 )
+
+
+class LeaseLost(Exception):
+    """The job has expired or been reassigned. Never complete this attempt."""
+
+
+async def retryable_request(
+    client: httpx.AsyncClient, method: str, path: str, *, headers: Mapping[str, str],
+    json: Mapping[str, object] | None = None,
+) -> httpx.Response:
+    """Only for read-only tools and monotonic renewal. Never retry claim or complete."""
+    for delay in (0.1, 0.3, None):
+        try:
+            response = await client.request(method, path, headers=headers, json=json, follow_redirects=False)
+        except httpx.TransportError:
+            if delay is None:
+                raise
+        else:
+            if response.status_code == 409:
+                raise LeaseLost()
+            if delay is None or response.status_code not in (408, 429, 500, 502, 503, 504):
+                return response
+        await asyncio.sleep(delay)
+    raise AssertionError("unreachable")
 
 
 _PROBLEM_CODES = {
@@ -79,9 +104,12 @@ class JavaHttpTools:
         if headers is not None:
             request_headers.update(headers)
         try:
-            response = await self._client.request(
-                method, path, headers=request_headers, json=body, follow_redirects=False
-            )
+            if method == "GET" and self._lease_headers:
+                response = await retryable_request(self._client, method, path, headers=request_headers)
+            else:
+                response = await self._client.request(
+                    method, path, headers=request_headers, json=body, follow_redirects=False
+                )
         except httpx.RequestError:
             raise ToolError(ToolErrorCode.TOOL_UNAVAILABLE, "Java tool could not be reached") from None
 
