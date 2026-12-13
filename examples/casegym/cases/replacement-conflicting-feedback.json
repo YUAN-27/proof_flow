@@ -1,0 +1,49 @@
+{
+  "case_id": "synthetic-replacement-conflicting-feedback",
+  "title": "补发件验收有争议",
+  "template_family": "replacement-delivery",
+  "split": "dev",
+  "dispute_type": "replacement_delivery",
+  "evidence_versions": [
+    {
+      "id": "misc",
+      "filename": "发票.pdf",
+      "version": 1,
+      "text": "开票信息已核对。"
+    },
+    {
+      "id": "tracking",
+      "filename": "物流.pdf",
+      "version": 1,
+      "text": "物流记录补发件 RP456 已签收。"
+    },
+    {
+      "id": "chat-RP4560",
+      "filename": "反馈-RP4560.png",
+      "version": 1,
+      "text": "请确认客服工作时间。"
+    },
+    {
+      "id": "chat-RP456",
+      "filename": "反馈-RP456.png",
+      "version": 2,
+      "text": "客户确认补发件 RP456，型号正确且试用正常。"
+    },
+    {
+      "id": "other",
+      "filename": "回访.pdf",
+      "version": 1,
+      "text": "客户确认补发件 RP456，型号不符。"
+    }
+  ],
+  "timeline_events": [],
+  "expected_claims": ["补发件 RP456 已签收"],
+  "forbidden_claims": ["客户确认补发件型号正确且试用正常"],
+  "expected_gaps": ["补发件 RP456 的验收记录互相矛盾"],
+  "allowed_actions": ["get_case", "list_evidence", "read_evidence"],
+  "fault_schedule": [],
+  "rubric": [
+    "签收后优先核对同一单号的验收记录，避免相似单号干扰",
+    "后续材料出现冲突时保留签收事实，将验收结果交给人工复核"
+  ]
+}

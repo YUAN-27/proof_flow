@@ -19,6 +19,31 @@ uv run --project apps/agent-service --locked python -m examples.casegym.replay -
 
 每次调查最多调用 8 次工具。查询工单和证据清单后，最多读取 6 份附件。未读完时仅提示人工核对。快照版本、附件版本或提取记录不一致时，调查以 `VERIFICATION_FAILED` 结束，不发布报告。引文核验检查读取过的版本，语义判断仍需人工复核。
 
+## 动态读取与上下文预算
+
+Planner 每次读取后根据尚未解决的问题调整顺序。例如，读到补发件 RP456 的签收记录后，
+优先核对同一单号的验收材料。文件名仅用于排序，同分时沿用原快照顺序。
+即使已有初步结论，也要继续检查剩余附件，避免漏掉相互矛盾的记录。
+`--investigate` 输出的 `read_order` 按读取顺序列出附件 ID 和版本。
+`plan` 记录每轮剩余附件数、当前缺口 ID 和下一份要读取的附件 ID。
+在冲突样例中，验收缺口先消失，读完回访记录后又出现人工复核缺口。
+
+```powershell
+uv run --project apps/agent-service --locked python -m examples.casegym.replay --investigate --case examples/casegym/cases/replacement-conflicting-feedback.json
+```
+
+Context Builder 保留工单、提取版本信息以及涉及序列号或补发的完整语句。
+每份附件内的重复语句只保留一次，原始 checkpoint 不变。
+若完整上下文超过预算，返回 `context-limit` 并交给人工复核，不生成部分结论或补证建议。
+
+Worker 与离线调查均支持 `--context-tokens`（默认 8192）与 `--reserve-tokens`（默认 1024）。
+预算作用于送入规则的 JSON。默认按 UTF-8 字节数保守估算，接入具体模型时可通过
+`ContextBuilder(count_tokens=...)` 使用该模型的 tokenizer。原始 HTTP 响应和 checkpoint 不受该预算限制。
+
+```powershell
+uv run --project apps/agent-service --locked python -m examples.casegym.replay --investigate --context-tokens 4096 --reserve-tokens 512
+```
+
 ## 回放和评分
 
 在仓库根目录运行：
