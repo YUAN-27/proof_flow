@@ -4,8 +4,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from proofflow_agent.context.builder import ContextBuilder
-from proofflow_agent.planner.baseline import PlannerContext, ToolCall, VerificationFailure
-from proofflow_agent.schemas.report import Gap, InvestigationReport
+from proofflow_agent.planner.baseline import PlannerContext, ToolCall, VerificationFailure, abstain
+from proofflow_agent.planner.model import ModelPolicy
+from proofflow_agent.schemas.report import InvestigationReport
 from proofflow_agent.skills.after_sales import build_report, next_attachment, relevant_statements
 from proofflow_agent.tools.models import GetCaseOutput, ListEvidenceOutput, ReadEvidenceOutput, ToolName
 
@@ -17,19 +18,14 @@ class PlanningStep:
     next_evidence_id: str | None
 
 
-def _abstain(run_id: str, reason: str, message: str) -> InvestigationReport:
-    return InvestigationReport(
-        run_id=run_id, version=1, claims=(), actions=(),
-        gaps=(Gap(id=reason, description=message),),
-    )
-
-
 class EvidencePlanner:
     def __init__(
         self, *, case_id: str | None = None, snapshot: int | None = None,
         builder: ContextBuilder | None = None,
+        policy: ModelPolicy | None = None,
         observe: Callable[[PlanningStep], None] | None = None,
     ) -> None:
+        self._policy = policy
         self._observe = observe
         self._builder = builder or ContextBuilder()
         self._case_id = case_id
@@ -38,7 +34,7 @@ class EvidencePlanner:
     async def next_action(self, context: PlannerContext) -> ToolCall | InvestigationReport:
         steps = context.steps
         if len(steps) < 2 and context.remaining_tool_steps == 0:
-            return _abstain(context.run_id, "incomplete-snapshot", "工具预算不足，无法核对工单和证据清单。")
+            return abstain(context.run_id, "incomplete-snapshot", "工具预算不足，无法核对工单和证据清单。")
         if not steps:
             return ToolCall(name=ToolName.GET_CASE)
         first = steps[0].result
@@ -79,11 +75,26 @@ class EvidencePlanner:
             reads.append(step.result)
 
         if pending and context.remaining_tool_steps == 0:
-            return _abstain(context.run_id, "incomplete-snapshot", f"尚有 {len(pending)} 份证据未读取，请人工核对。")
+            return abstain(context.run_id, "incomplete-snapshot", f"尚有 {len(pending)} 份证据未读取，请人工核对。")
+
+        if self._policy is not None and (reads or pending):
+            item, report = await self._policy.choose(
+                context.run_id, case.case, reads, tuple(pending.values()), self._builder,
+            )
+            if self._observe is not None:
+                gaps = tuple(gap.id for gap in report.gaps) if report else ()
+                self._observe(PlanningStep(len(pending), gaps, item.evidence_id if item else None))
+            if report is not None:
+                return report
+            if item is None:
+                raise VerificationFailure("Empty model decision")
+            return ToolCall(name=ToolName.READ_EVIDENCE, arguments={
+                "evidenceId": item.evidence_id, "version": item.version,
+            })
 
         working = self._builder.build(case.case, reads, select=relevant_statements)
         if working is None:
-            return _abstain(context.run_id, "context-limit", "相关材料超出上下文预算，请人工复核完整证据。")
+            return abstain(context.run_id, "context-limit", "相关材料超出上下文预算，请人工复核完整证据。")
 
         # A draft guides the next read. Unread material could still contradict it.
         draft = build_report(context.run_id, working.case, working.reads)

@@ -7,7 +7,7 @@ from typing import Protocol
 from pydantic import Field, JsonValue
 
 from proofflow_agent.checkpoint.models import ToolStep
-from proofflow_agent.schemas.report import AgentModel, InvestigationReport
+from proofflow_agent.schemas.report import AgentModel, Gap, InvestigationReport
 from proofflow_agent.tools.models import ToolName
 
 
@@ -21,6 +21,13 @@ class PlannerContext:
     run_id: str
     steps: tuple[ToolStep, ...]
     remaining_tool_steps: int | None = None
+
+
+def abstain(run_id: str, reason: str, message: str) -> InvestigationReport:
+    return InvestigationReport(
+        run_id=run_id, version=1, claims=(), actions=(),
+        gaps=(Gap(id=reason, description=message),),
+    )
 
 
 class VerificationFailure(Exception):
