@@ -85,6 +85,13 @@ class WorkerHttpTest {
             .body(), InvestigationJobService.Lease.class);
         assertThat(lease.runId()).isEqualTo(run.id());
         assertThat(client.send(claim.build(), handler).statusCode()).isEqualTo(204);
+        var renewal = new InvestigationWorkerController.Renewal(lease.jobVersion(), run.id());
+        var renew = HttpRequest.newBuilder(URI.create(url() + "/internal/v1/investigation-jobs/"
+                + lease.jobId() + "/renew")).header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(renewal)));
+        assertThat(client.send(renew.build(), handler).statusCode()).isEqualTo(401);
+        renew.header("Authorization", "Bearer " + TOKEN);
+        assertThat(client.send(renew.build(), handler).statusCode()).isEqualTo(204);
         var read = HttpRequest.newBuilder(URI.create(url() + "/internal/v1/investigation-runs/" + run.id() + "/case"))
             .header("Authorization", "Bearer " + TOKEN).header("X-Job-Id", lease.jobId().toString())
             .header("X-Job-Version", String.valueOf(lease.jobVersion())).build();
@@ -97,6 +104,7 @@ class WorkerHttpTest {
             .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(failure))).build();
         assertThat(client.send(complete, handler).statusCode()).isEqualTo(204);
         assertThat(client.send(complete, handler).statusCode()).isEqualTo(409);
+        assertThat(client.send(renew.build(), handler).statusCode()).isEqualTo(409);
         assertThat(client.send(read, handler).statusCode()).isEqualTo(409);
         assertThat(runs.find(TENANT, id, run.id()).orElseThrow().status()).isEqualTo(InvestigationStore.Status.FAILED);
     }

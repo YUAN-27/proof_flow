@@ -61,10 +61,7 @@ public final class MySqlJobStore implements JobStore {
 
     @Override
     public Optional<Job> claim(String tenantId, Kind kind, Instant now, Duration lease) {
-        Instant expiry = now.plus(lease).truncatedTo(ChronoUnit.MICROS);
-        if (!expiry.isAfter(now.truncatedTo(ChronoUnit.MICROS))) {
-            throw new IllegalArgumentException("Job lease must advance by at least one microsecond");
-        }
+        Instant expiry = deadline(now, lease);
         return database.inTransaction(transaction -> {
             var candidate = transaction.queryOne("""
                 SELECT job_id FROM background_jobs
@@ -84,6 +81,33 @@ public final class MySqlJobStore implements JobStore {
                 WHERE tenant_id = :tenant AND job_id = :jobId
                 """, jobKey(tenantId, id).utcMicros("leaseUntil", expiry));
             return find(transaction, tenantId, id);
+        });
+    }
+
+    private static Instant deadline(Instant now, Duration lease) {
+        Instant expiry = now.plus(lease).truncatedTo(ChronoUnit.MICROS);
+        if (!expiry.isAfter(now.truncatedTo(ChronoUnit.MICROS))) {
+            throw new IllegalArgumentException("Job lease must advance by at least one microsecond");
+        }
+        return expiry;
+    }
+
+    @Override
+    public boolean renew(String tenantId, UUID id, long expectedVersion, Instant now, Duration lease) {
+        Instant expiry = deadline(now, lease);
+        // A delayed heartbeat must not move the deadline backwards. Only a new claim changes the version.
+        return database.inTransaction(transaction -> {
+            int updated = transaction.update("""
+                UPDATE background_jobs SET lease_until = :expiry
+                WHERE tenant_id = :tenant AND job_id = :jobId
+                  AND state = 'RUNNING' AND version = :expectedVersion
+                  AND lease_until > :now AND lease_until < :expiry
+                """, jobKey(tenantId, id).add("expectedVersion", expectedVersion)
+                .utcMicros("now", now).utcMicros("expiry", expiry));
+            return updated == 1 || find(transaction, tenantId, id)
+                .filter(job -> job.state() == State.RUNNING && job.version() == expectedVersion
+                    && !job.leaseUntil().isBefore(expiry))
+                .isPresent();
         });
     }
 

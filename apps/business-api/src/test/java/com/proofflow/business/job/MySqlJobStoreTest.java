@@ -77,6 +77,30 @@ class MySqlJobStoreTest {
     }
 
     @Test
+    void overlappingHeartbeatsKeepTheLaterDeadlineAndTheSameVersion() throws Exception {
+        jobs.enqueue(new Submission(tenant, caseId, Kind.INVESTIGATION,
+            UUID.randomUUID(), UUID.randomUUID()), NOW);
+        var job = jobs.claim(tenant, Kind.INVESTIGATION, NOW, LEASE).orElseThrow();
+        var start = new CountDownLatch(1);
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var earlier = workers.submit(() -> {
+                start.await();
+                return jobs.renew(tenant, job.id(), job.version(), NOW.plusSeconds(5), LEASE);
+            });
+            var later = workers.submit(() -> {
+                start.await();
+                return jobs.renew(tenant, job.id(), job.version(), NOW.plusSeconds(10), LEASE);
+            });
+            start.countDown();
+            assertThat(earlier.get(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(later.get(5, TimeUnit.SECONDS)).isTrue();
+        }
+        var renewed = jobs.find(tenant, job.id()).orElseThrow();
+        assertThat(renewed.version()).isEqualTo(job.version());
+        assertThat(renewed.leaseUntil()).isEqualTo(NOW.plusSeconds(10).plus(LEASE));
+    }
+
+    @Test
     void concurrentClaimsAssignOneLeaseToAJob() throws Exception {
         jobs.enqueue(new Submission(tenant, caseId, Kind.EXTRACT_EVIDENCE,
             UUID.randomUUID(), UUID.randomUUID()), NOW);

@@ -27,6 +27,9 @@ public interface JobStore {
     /** Claims queued work or reclaims an expired lease. Every claim advances the job version. */
     Optional<Job> claim(String tenantId, Kind kind, Instant now, Duration lease);
 
+    /** Extend a live claim without changing its fencing version or shortening an existing deadline. */
+    boolean renew(String tenantId, UUID id, long expectedVersion, Instant now, Duration lease);
+
     /** Completes the current unexpired lease and returns false if the claim has become stale. */
     boolean complete(String tenantId, UUID id, long expectedVersion, State outcome, Instant now);
 }

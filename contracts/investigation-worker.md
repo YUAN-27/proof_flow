@@ -7,7 +7,7 @@ Java 未配置令牌时返回 401，未配置租户时返回 503。跨主机访�
 
 Worker 配置 `PROOFFLOW_BUSINESS_URL` 为 Java 服务根地址，在 `apps/agent-service` 运行
 `uv run --locked python -m proofflow_agent.runtime.worker`。加 `--once` 只轮询一次。
-空队列等待 2 秒，HTTP 超时为 10 秒。运行时只保存本次尝试的内存 checkpoint。
+空队列等待 2 秒，HTTP 超时为 10 秒。默认使用内存 checkpoint。指定 `PROOFFLOW_CHECKPOINT_DIR` 可在同一本地目录恢复只读调查。
 
 ## 领取与读取
 
@@ -23,6 +23,14 @@ Worker 配置 `PROOFFLOW_BUSINESS_URL` 为 Java 服务根地址，在 `apps/agen
    - `/investigation-runs/{runId}/evidence/{evidenceId}/versions/{version}` 返回 evidence 和 text。
      只能读取调查创建时锁定的提取版本，其他版本返回 404。
 
+## 续租
+
+`POST /investigation-jobs/{jobId}/renew` 提交 JSON 字段 `jobVersion` 和 `runId`。
+服务端检查租户、任务类型、run、状态、版本和截止时间。204 表示租约至少延至请求处理时刻后
+120 秒，版本保持不变。延迟或重复的心跳不会缩短租约。建议每 40 秒发送一次。
+400 表示参数错误，409 表示已失去租约。Worker 应停止本次执行，不再提交结果。
+过期任务只能由新的 claim 接管。先部署续租接口，再启用新版 Worker。
+
 ## 完成
 
 `POST /investigation-jobs/{jobId}/complete` 使用 JSON。必须提交 jobVersion 和 runId，另选一项。
@@ -33,7 +41,7 @@ Worker 配置 `PROOFFLOW_BUSINESS_URL` 为 Java 服务根地址，在 `apps/agen
 
 204 表示任务与调查状态已在同一事务提交，400 表示内容不合法，409 表示租约失效或已完成。
 提交响应丢失时禁止追加失败结果。未提交的任务到期后可重新领取，沿用原 run 和证据快照。
-Worker 不续租。Planner 最多读取 6 份附件，超出预算时只返回人工复核缺口。
+Planner 最多读取 6 份附件，超出预算时只返回人工复核缺口。
 
 ## 跨语言验证
 
