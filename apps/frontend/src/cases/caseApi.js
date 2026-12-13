@@ -73,6 +73,10 @@ function evidencePath(caseId) {
   return `/${encodeURIComponent(caseId)}/evidence`
 }
 
+export function listExtractions(credential, caseId, signal) {
+  return request(`/${encodeURIComponent(caseId)}/evidence-extractions`, credential, { signal })
+}
+
 export function listEvidence(token, caseId, signal) {
   return request(evidencePath(caseId), token, { signal })
 }

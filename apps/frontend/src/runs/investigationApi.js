@@ -24,6 +24,7 @@ export const runErrorLabels = {
 }
 
 const problemMessages = new Map([
+  ['EXTRACTION_PENDING', '附件识别尚未完成，完成后会自动启动调查。'],
   ['INVALID_REQUEST', '请求参数有误，请检查后重试。'],
   ['CASE_NOT_FOUND', '没有找到此工单。'],
   ['RUN_NOT_FOUND', '没有找到此调查运行。'],
