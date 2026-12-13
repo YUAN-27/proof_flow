@@ -6,7 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface EvidenceVersionStore {
-    record Reference(UUID evidenceId, long version, UUID revisionId, long evidenceSetVersion) {}
+    record Reference(UUID evidenceId, long version, UUID revisionId, long evidenceSetVersion, String filename) {}
 
     record Version(Reference reference, String text, Instant extractedAt) {}
 

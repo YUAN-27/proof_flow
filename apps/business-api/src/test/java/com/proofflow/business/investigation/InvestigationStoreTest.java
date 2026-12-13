@@ -106,6 +106,67 @@ class InvestigationStoreTest {
         assertThat(runs.list(tenant, caseId, 25, 0).items()).isEmpty();
     }
 
+    @Test
+    void reclaimedInvestigationRejectsThePreviousWorkerAndPublishesOnlyOnce() {
+        evidence.publish(tenant, caseId, evidenceId, UUID.randomUUID(), "SN123", NOW);
+        var run = runs.start(tenant, caseId, UUID.randomUUID(), NOW).orElseThrow();
+        var service = new InvestigationJobService(database, jobs, runs);
+        Duration lease = Duration.ofMinutes(1);
+        var first = service.claim(tenant, NOW, lease).orElseThrow();
+        assertThat(first.runId()).isEqualTo(run.id());
+        assertThat(runs.find(tenant, caseId, run.id()).orElseThrow().status()).isEqualTo(Status.RUNNING);
+        assertThat(service.claim(tenant, NOW, lease)).isEmpty();
+
+        evidence.publish(tenant, caseId, evidenceId, UUID.randomUUID(), "SN987", NOW.plusSeconds(1));
+        Instant expiry = first.leaseUntil();
+        var original = report(run.id(), 1);
+        assertThat(service.publish(tenant, first.jobId(), first.jobVersion(), original, expiry)).isFalse();
+        var next = service.claim(tenant, expiry, lease).orElseThrow();
+        assertThat(next.jobId()).isEqualTo(first.jobId());
+        assertThat(next.jobVersion()).isGreaterThan(first.jobVersion());
+        assertThat(next.evidenceSetVersion()).isEqualTo(run.evidenceSetVersion());
+        assertThat(service.fail(tenant, first.jobId(), first.jobVersion(), run.id(),
+            InvestigationStore.ErrorCode.TOOL_ERROR, expiry)).isFalse();
+
+        assertThatThrownBy(() -> service.publish(tenant, next.jobId(), next.jobVersion(), report(run.id(), 2), expiry))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThat(jobs.find(tenant, next.jobId()).orElseThrow().state()).isEqualTo(JobStore.State.RUNNING);
+        assertThat(service.publish(tenant, next.jobId(), next.jobVersion(), original, expiry)).isTrue();
+        assertThat(service.publish(tenant, next.jobId(), next.jobVersion(), original, expiry)).isFalse();
+        assertThat(jobs.find(tenant, next.jobId()).orElseThrow().state()).isEqualTo(JobStore.State.SUCCEEDED);
+        assertThat(runs.report(tenant, caseId, run.id())).contains(original);
+        assertThat(runs.find(tenant, caseId, run.id()).orElseThrow().status()).isEqualTo(Status.SUCCEEDED);
+    }
+
+    @Test
+    void onlyTheBoundInvestigationCanFailAndAnUnchangedRunRollsBackCompletion() {
+        var service = new InvestigationJobService(database, jobs, runs);
+        var run = runs.start(tenant, caseId, UUID.randomUUID(), NOW).orElseThrow();
+        var lease = service.claim(tenant, NOW, Duration.ofMinutes(1)).orElseThrow();
+        var error = InvestigationStore.ErrorCode.TOOL_ERROR;
+        assertThat(service.fail("other-tenant", lease.jobId(), lease.jobVersion(), run.id(), error, NOW)).isFalse();
+        assertThat(service.fail(tenant, lease.jobId(), lease.jobVersion(), UUID.randomUUID(), error, NOW)).isFalse();
+
+        var rejected = new InvestigationJobService(database, jobs, mock(InvestigationStore.class));
+        assertThat(rejected.fail(tenant, lease.jobId(), lease.jobVersion(), run.id(), error, NOW)).isFalse();
+        assertThat(jobs.find(tenant, lease.jobId()).orElseThrow().state()).isEqualTo(JobStore.State.RUNNING);
+        assertThat(service.fail(tenant, lease.jobId(), lease.jobVersion(), run.id(), error, NOW)).isTrue();
+        assertThat(jobs.find(tenant, lease.jobId()).orElseThrow().state()).isEqualTo(JobStore.State.FAILED);
+        var failed = runs.find(tenant, caseId, run.id()).orElseThrow();
+        assertThat(failed.status()).isEqualTo(Status.FAILED);
+        assertThat(failed.errorCode()).isEqualTo(error);
+    }
+
+    @Test
+    void claimingAnOrphanJobRollsBackItsLease() {
+        var orphan = jobs.enqueue(new JobStore.Submission(tenant, caseId, JobStore.Kind.INVESTIGATION,
+            UUID.randomUUID(), UUID.randomUUID()), NOW);
+        var service = new InvestigationJobService(database, jobs, runs);
+        assertThatThrownBy(() -> service.claim(tenant, NOW, Duration.ofMinutes(1)))
+            .isInstanceOf(DatabaseAccessException.class);
+        assertThat(jobs.find(tenant, orphan.id())).contains(orphan);
+    }
+
     private Report report(UUID runId, long version) {
         return new Report(runId, 1, List.of(new Claim("Order lists SN123", List.of(new Citation(evidenceId, version)))),
             List.of(), List.of());

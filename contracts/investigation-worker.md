@@ -1,0 +1,43 @@
+# Investigation Worker HTTP 契约
+
+Java 使用 `proofflow.cases.repository=mysql` 和 V001–V009 迁移。服务端的
+`PROOFFLOW_WORKER_TENANT` 固定一个租户，Worker 无权指定租户。两端从环境读取同一
+`PROOFFLOW_WORKER_TOKEN`（至少 32 位随机 Bearer 安全字符），不得复用员工凭证。
+Java 未配置令牌时返回 401，未配置租户时返回 503。跨主机访问使用 HTTPS。
+
+Worker 配置 `PROOFFLOW_BUSINESS_URL` 为 Java 服务根地址，在 `apps/agent-service` 运行
+`uv run --locked python -m proofflow_agent.runtime.worker`。加 `--once` 只轮询一次。
+空队列等待 2 秒，HTTP 超时为 10 秒。运行时只保存本次尝试的内存 checkpoint。
+
+## 领取与读取
+
+所有请求均带 `Authorization: Bearer <service-token>`。路径前缀为 `/internal/v1`。
+
+1. `POST /investigation-jobs/claim` 无请求体。204 代表空队列，200 返回
+   `jobId, jobVersion, leaseUntil, caseId, runId, evidenceSetVersion`。
+   ID 为 UUID，版本为整数，截止时间为 UTC ISO 8601。每次领取获得 120 秒租约。
+2. 以下三个 GET 都必须带 `X-Job-Id` 和 `X-Job-Version`。租约过期、版本过旧或 run 不匹配返回 409。
+   - `/investigation-runs/{runId}/case` 返回 case 和 evidenceSetVersion。工单元数据按读取时取值。
+   - `/investigation-runs/{runId}/evidence` 返回 evidenceSetVersion 和 items，每项包含
+     evidenceId、version、evidenceVersionId 和 filename。
+   - `/investigation-runs/{runId}/evidence/{evidenceId}/versions/{version}` 返回 evidence 和 text。
+     只能读取调查创建时锁定的提取版本，其他版本返回 404。
+
+## 完成
+
+`POST /investigation-jobs/{jobId}/complete` 使用 JSON。必须提交 jobVersion 和 runId，另选一项。
+
+- report 使用 InvestigationReport 的 camelCase JSON，包含 runId、version、claims、gaps 和 actions。
+  每条 claim 都要引用当前快照内的 evidenceId 和 version。补证建议仅供人工审核。
+- errorCode 取 TOOL_ERROR、VERIFICATION_FAILED 或 INTERNAL_ERROR。
+
+204 表示任务与调查状态已在同一事务提交，400 表示内容不合法，409 表示租约失效或已完成。
+提交响应丢失时禁止追加失败结果。未提交的任务到期后可重新领取，沿用原 run 和证据快照。
+Worker 不续租。Planner 最多读取 6 份附件，超出预算时只返回人工复核缺口。
+
+## 跨语言验证
+
+设置 `PROOFFLOW_TEST_AGENT_DIR` 为含有已安装依赖的 .venv 的 apps/agent-service 绝对路径。
+在 Java 的 apps/business-api 目录运行 `mvn "-Dtest=WorkerHttpTest" test`。
+测试启动本地随机端口的 Spring 服务并调用 Python Worker。默认使用 H2 MySQL 模式，
+如设置了 PROOF_FLOW_TEST_MYSQL_URL 则仅应指向专用测试库。

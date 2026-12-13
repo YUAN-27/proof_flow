@@ -21,10 +21,14 @@ final class StaffAdminTokenFilter extends OncePerRequestFilter {
     private final byte[] token;
 
     StaffAdminTokenFilter(String token) {
+        this(token, "PROOFFLOW_STAFF_ADMIN_TOKEN");
+    }
+
+    StaffAdminTokenFilter(String token, String setting) {
         String configured = token == null ? "" : token.strip();
         if (!configured.isEmpty() && !configured.matches(TOKEN_PATTERN)) {
             throw new IllegalArgumentException(
-                "PROOFFLOW_STAFF_ADMIN_TOKEN must contain at least 32 bearer-safe characters");
+                setting + " must contain at least 32 bearer-safe characters");
         }
         this.token = configured.getBytes(StandardCharsets.UTF_8);
     }

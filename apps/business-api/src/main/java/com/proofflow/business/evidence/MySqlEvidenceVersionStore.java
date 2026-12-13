@@ -16,9 +16,11 @@ import java.util.UUID;
 @ConditionalOnProperty(name = "proofflow.cases.repository", havingValue = "mysql")
 public final class MySqlEvidenceVersionStore implements EvidenceVersionStore {
     private static final String SELECT_VERSION = """
-        SELECT evidence_id, version, evidence_version_id, evidence_set_version, extracted_text, extracted_at
-        FROM evidence_text_versions
-        WHERE tenant_id = :tenant AND case_id = :caseId
+        SELECT e.evidence_id, e.version, e.evidence_version_id, e.evidence_set_version,
+               e.extracted_text, e.extracted_at, a.filename
+        FROM evidence_text_versions e
+        JOIN case_evidence a USING (tenant_id, case_id, evidence_id)
+        WHERE e.tenant_id = :tenant AND e.case_id = :caseId
         """;
 
     private final DatabaseService database;
@@ -77,7 +79,7 @@ public final class MySqlEvidenceVersionStore implements EvidenceVersionStore {
 
     @Override
     public Optional<Version> find(String tenantId, UUID caseId, UUID evidenceId, long version) {
-        return database.queryOne(SELECT_VERSION + "AND evidence_id = :evidenceId AND version = :version",
+        return database.queryOne(SELECT_VERSION + "AND e.evidence_id = :evidenceId AND e.version = :version",
             caseKey(tenantId, caseId).uuidBytes("evidenceId", evidenceId).add("version", version),
             MySqlEvidenceVersionStore::mapVersion);
     }
@@ -85,8 +87,9 @@ public final class MySqlEvidenceVersionStore implements EvidenceVersionStore {
     @Override
     public List<Reference> listAt(String tenantId, UUID caseId, long evidenceSetVersion) {
         return database.queryList("""
-            SELECT e.evidence_id, e.version, e.evidence_version_id, e.evidence_set_version
+            SELECT e.evidence_id, e.version, e.evidence_version_id, e.evidence_set_version, a.filename
             FROM evidence_text_versions e
+            JOIN case_evidence a USING (tenant_id, case_id, evidence_id)
             WHERE e.tenant_id = :tenant AND e.case_id = :caseId
               AND e.evidence_set_version <= :snapshot
               AND NOT EXISTS (
@@ -118,7 +121,7 @@ public final class MySqlEvidenceVersionStore implements EvidenceVersionStore {
 
     private static Reference mapReference(DbRow row) {
         return new Reference(row.uuidBytes("evidence_id"), row.longValue("version"),
-            row.uuidBytes("evidence_version_id"), row.longValue("evidence_set_version"));
+            row.uuidBytes("evidence_version_id"), row.longValue("evidence_set_version"), row.string("filename"));
     }
 
     private static Version mapVersion(DbRow row) {
