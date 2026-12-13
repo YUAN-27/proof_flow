@@ -20,6 +20,11 @@ class ToolCall(AgentModel):
 class PlannerContext:
     run_id: str
     steps: tuple[ToolStep, ...]
+    remaining_tool_steps: int | None = None
+
+
+class VerificationFailure(Exception):
+    """The planner cannot establish that its inputs belong to this run."""
 
 
 class Planner(Protocol):

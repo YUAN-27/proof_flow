@@ -1,4 +1,4 @@
-"""Run the same recorded tool calls and candidate report with verification off and on."""
+"""Replay a scenario or investigate a CaseGym case directly from its evidence."""
 
 import argparse
 import asyncio
@@ -6,6 +6,7 @@ import json
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from uuid import uuid4
 
 # The Agent service's uv project runs from source and is not installed as a package.
 HERE = Path(__file__).resolve().parent
@@ -13,8 +14,9 @@ sys.path.insert(0, str(HERE.parents[1] / "apps" / "agent-service"))
 
 from proofflow_agent.adapters.casegym import CaseGymCase, CaseGymTools, load_case
 from proofflow_agent.checkpoint.store import MemoryCheckpointStore
-from proofflow_agent.planner.baseline import BaselinePlanner, ToolCall
-from proofflow_agent.runtime.investigation import InvestigationRuntime
+from proofflow_agent.planner.baseline import BaselinePlanner, Planner, ToolCall
+from proofflow_agent.planner.evidence import EvidencePlanner
+from proofflow_agent.runtime.investigation import InvestigationRuntime, RunResult
 from proofflow_agent.schemas.report import AgentModel, EvidenceReference, InvestigationReport
 from proofflow_agent.tools.models import ReadEvidenceOutput, ToolName
 from proofflow_agent.tools.registry import ToolRegistry
@@ -28,17 +30,17 @@ class Replay(AgentModel):
     report: InvestigationReport
 
 
-async def run_replay(case: CaseGymCase, replay: Replay, *, verify: bool) -> dict[str, object]:
-    run_id = replay.report.run_id
+async def _run(
+    case: CaseGymCase, run_id: str, planner: Planner, *, verify: bool, max_steps: int,
+) -> tuple[RunResult, list[ToolName], frozenset[EvidenceReference]]:
     checkpoints = MemoryCheckpointStore()
     tools = ToolRegistry(CaseGymTools(case, run_id=run_id))
-    planner = BaselinePlanner(replay.calls, lambda _: replay.report.model_copy(deep=True))
     runtime = InvestigationRuntime(
         planner,
         tools,
         checkpoints,
         verifier=ExactVersionVerifier() if verify else None,
-        max_tool_steps=len(replay.calls),
+        max_tool_steps=max_steps,
     )
     result = await runtime.run(run_id)
     recorded_steps = tuple(
@@ -49,11 +51,35 @@ async def run_replay(case: CaseGymCase, replay: Replay, *, verify: bool) -> dict
         for step in recorded_steps
         if step.name == ToolName.READ_EVIDENCE and isinstance(step.result, ReadEvidenceOutput)
     )
+    return result, [step.name for step in recorded_steps], read_versions
+
+
+async def investigate(case: CaseGymCase) -> dict[str, object]:
+    result, calls, read_versions = await _run(
+        case, str(uuid4()), EvidencePlanner(), verify=True, max_steps=8,
+    )
+    checkpoint = result.checkpoint
+    report = checkpoint.report
+    return {
+        "case_id": case.case_id,
+        "status": checkpoint.status,
+        "error_code": checkpoint.error_code,
+        "tool_calls": calls,
+        "report": report.model_dump(mode="json", by_alias=True) if report else None,
+        "score": asdict(score_report(case, report, read_versions)) if report else None,
+    }
+
+
+async def run_replay(case: CaseGymCase, replay: Replay, *, verify: bool) -> dict[str, object]:
+    planner = BaselinePlanner(replay.calls, lambda _: replay.report.model_copy(deep=True))
+    result, calls, read_versions = await _run(
+        case, replay.report.run_id, planner, verify=verify, max_steps=len(replay.calls),
+    )
     return {
         "status": result.checkpoint.status,
         "error_code": result.checkpoint.error_code,
         "report_accepted": result.checkpoint.report is not None,
-        "tool_calls": [step.name for step in recorded_steps],
+        "tool_calls": calls,
         "candidate_score": asdict(score_report(case, replay.report, read_versions)),
         "unverified_citations": [
             {
@@ -76,11 +102,16 @@ async def compare(case: CaseGymCase, replay: Replay) -> dict[str, object]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", type=Path, default=HERE / "cases/serial-number-missing.json")
-    parser.add_argument("--scenario", type=Path, default=HERE / "replay-serial-number-missing.json")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--scenario", type=Path, default=HERE / "replay-serial-number-missing.json")
+    mode.add_argument("--investigate", action="store_true", help="Read the evidence and generate a verified report")
     args = parser.parse_args()
     case = load_case(args.case)
-    replay = Replay.model_validate_json(args.scenario.read_bytes())
-    result = asyncio.run(compare(case, replay))
+    if args.investigate:
+        result = asyncio.run(investigate(case))
+    else:
+        replay = Replay.model_validate_json(args.scenario.read_bytes())
+        result = asyncio.run(compare(case, replay))
     output = json.dumps(result, ensure_ascii=False, indent=2)
     sys.stdout.buffer.write(f"{output}\n".encode("utf-8"))
 

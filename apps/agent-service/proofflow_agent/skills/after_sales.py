@@ -1,0 +1,141 @@
+"""Conservative after-sales rules. Only affirmative evidence can support a claim."""
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from unicodedata import normalize
+
+from proofflow_agent.schemas.report import (
+    Claim,
+    EvidenceReference,
+    Gap,
+    InvestigationReport,
+    RequestEvidenceAction,
+)
+from proofflow_agent.tools.models import CaseSnapshot, ReadEvidenceOutput
+
+
+# Match complete statements so a question, a negation or a tentative reading cannot
+# be promoted to a fact by matching a substring. Preserve identifier case.
+_IDENTIFIER = r"([A-Za-z0-9][A-Za-z0-9_-]{1,63})"
+_ORDER = re.compile(r"订单(?:记录|显示|中)?(?:的)?(?:设备)?序列号(?:为|是|:)?\s*" + _IDENTIFIER)
+_DEVICE = re.compile(
+    r"(?:客服复核)?(?:实收|收到的|收货)?(?:设备|机器|机身)(?:标签|铭牌)?(?:,|的)?"
+    r"(?:清晰|显示)?序列号(?:为|是|:)?\s*" + _IDENTIFIER
+)
+_SIGNED = re.compile(
+    r"(?:承运商记录|物流显示|物流记录)?补发件\s*" + _IDENTIFIER + r"\s*已(?:由收件人)?签收"
+)
+_ACCEPTED = re.compile(
+    r"(?:客户|用户)确认(?:收到|已收到)?补发件\s*" + _IDENTIFIER + r"\s*,?型号正确(?:且|,|并且)试用正常"
+)
+
+_REJECTED = re.compile(
+    r"(?:客户|用户)确认(?:收到|已收到)?补发件\s*" + _IDENTIFIER + r"\s*,?(?:型号不符|型号错误|试用异常)"
+)
+
+
+type Sources = dict[str, list[EvidenceReference]]
+
+
+@dataclass
+class _Findings:
+    claims: list[Claim] = field(default_factory=list)
+    gaps: list[Gap] = field(default_factory=list)
+    actions: list[RequestEvidenceAction] = field(default_factory=list)
+
+    def request(self, key: str, missing: str, instruction: str) -> None:
+        self.gaps.append(Gap(id=key, description=missing))
+        self.actions.append(RequestEvidenceAction(gap_id=key, description=instruction))
+
+    def serial(self, sources: Sources, *, order: bool) -> str | None:
+        label = "订单记录" if order else "实收设备"
+        if len(sources) == 1:
+            value, refs = next(iter(sources.items()))
+            self.claims.append(Claim(text=f"{label}序列号为 {value}", citations=tuple(refs)))
+            return value
+        if len(sources) > 1:
+            self.request(
+                "order-conflict" if order else "device-conflict",
+                f"{label}提供了多个序列号，无法唯一确定",
+                f"请核对{label}中的序列号，并标明本次争议涉及的设备。",
+            )
+        elif order:
+            self.request("order-serial", "带序列号的订单记录", "请提供显示订单号及设备序列号的原始订单记录。")
+        else:
+            self.request("device-serial", "实收设备的可读序列号照片", "请补拍实收设备的完整标签，确保序列号清晰可见。")
+        return None
+
+    def replacements(self, signed: Sources, accepted: Sources, rejected: Sources) -> None:
+        parcels = sorted(signed.keys() | accepted.keys() | rejected.keys())
+        if not parcels:
+            self.request("tracking", "补发件物流与验收记录", "请提供补发单号、物流签收记录及客户验收反馈。")
+        for parcel in parcels:
+            if parcel in signed:
+                self.claims.append(Claim(text=f"补发件 {parcel} 已签收", citations=tuple(signed[parcel])))
+            else:
+                self.request(
+                    f"signed-{parcel}", f"补发件 {parcel} 的签收记录", f"请提供补发件 {parcel} 的物流签收凭证。",
+                )
+            if parcel in rejected:
+                issue = "验收记录互相矛盾" if parcel in accepted else "客户反馈验收异常"
+                self.request(
+                    f"review-{parcel}", f"补发件 {parcel} 的{issue}",
+                    f"请人工复核补发件 {parcel} 的型号、试用结果和客户反馈。",
+                )
+            elif parcel in accepted:
+                subject = "补发件" if len(parcels) == 1 else f"补发件 {parcel} "
+                self.claims.append(Claim(
+                    text=f"客户确认{subject}型号正确且试用正常", citations=tuple(accepted[parcel]),
+                ))
+            else:
+                self.request(
+                    f"accepted-{parcel}", f"补发件 {parcel} 的验收反馈", f"请客户确认补发件 {parcel} 的型号和试用情况。",
+                )
+
+
+def build_report(run_id: str, case: CaseSnapshot, reads: Iterable[ReadEvidenceOutput]) -> InvestigationReport:
+    orders: Sources = {}
+    devices: Sources = {}
+    signed: Sources = {}
+    accepted: Sources = {}
+    rejected: Sources = {}
+    rules = ((_ORDER, orders), (_DEVICE, devices), (_SIGNED, signed), (_ACCEPTED, accepted), (_REJECTED, rejected))
+    # The case title and description can select a question, never answer it.
+    topic = f"{case.title} {case.description or ''}"
+    check_serial = "序列号" in topic
+    check_replacement = "补发" in topic
+    for read in reads:
+        citation = EvidenceReference(evidence_id=read.evidence.evidence_id, version=read.evidence.version)
+        text = normalize("NFKC", read.text)
+        check_serial |= "序列号" in text
+        check_replacement |= "补发" in text
+        for sentence in re.split(r"[。;!\r\n]+", text):
+            sentence = sentence.strip().removesuffix(".")
+            for pattern, sources in rules:
+                if match := pattern.fullmatch(sentence):
+                    if match[1].upper() in {"UNKNOWN", "NULL", "NONE", "TBD", "NA"}:
+                        continue
+                    refs = sources.setdefault(match[1], [])
+                    if citation not in refs:
+                        refs.append(citation)
+                    break
+
+    findings = _Findings()
+    if check_serial:
+        order = findings.serial(orders, order=True)
+        device = findings.serial(devices, order=False)
+        if order and device:
+            comparison = "一致" if order == device else "不一致"
+            findings.claims.append(Claim(
+                text=f"订单与实收设备序列号{comparison}",
+                citations=tuple(dict.fromkeys(orders[order] + devices[device])),
+            ))
+    if check_replacement:
+        findings.replacements(signed, accepted, rejected)
+    if not check_serial and not check_replacement:
+        findings.gaps.append(Gap(id="manual-review", description="现有材料无法自动判定争议类型，请人工核对。"))
+    return InvestigationReport(
+        run_id=run_id, version=1, claims=tuple(findings.claims),
+        gaps=tuple(findings.gaps), actions=tuple(findings.actions),
+    )
