@@ -4,6 +4,7 @@ import com.proofflow.business.db.DatabaseAccessException;
 import com.proofflow.business.db.DatabaseService;
 import com.proofflow.business.db.DbParams;
 import com.proofflow.business.db.DbRow;
+import com.proofflow.business.job.JobStore;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -21,8 +22,14 @@ final class MySqlEvidenceMetadataRepository {
         """;
 
     private final DatabaseService db;
+    private final JobStore jobs;
 
     MySqlEvidenceMetadataRepository(DatabaseService db) {
+        this(db, null);
+    }
+
+    MySqlEvidenceMetadataRepository(DatabaseService db, JobStore jobs) {
+        this.jobs = jobs;
         this.db = Objects.requireNonNull(db, "db");
     }
 
@@ -32,7 +39,7 @@ final class MySqlEvidenceMetadataRepository {
             throw new IllegalArgumentException("Evidence object key must fit in 255 UTF-8 bytes");
         }
         try {
-            db.insert("case_evidence", DbParams.of("tenant_id", tenantId)
+            var params = DbParams.of("tenant_id", tenantId)
                 .uuidBytes("case_id", entry.caseId())
                 .uuidBytes("evidence_id", entry.id())
                 .add("filename", entry.filename())
@@ -40,7 +47,16 @@ final class MySqlEvidenceMetadataRepository {
                 .add("size_bytes", entry.sizeBytes())
                 .utcMicros("uploaded_at", entry.uploadedAt())
                 .add("uploaded_by", entry.uploadedBy())
-                .utf8Bytes("object_key", entry.objectKey()));
+                .utf8Bytes("object_key", entry.objectKey());
+            if (jobs == null) {
+                db.insert("case_evidence", params);
+                return;
+            }
+            db.inTransaction(tx -> {
+                tx.insert("case_evidence", params);
+                return jobs.enqueue(new JobStore.Submission(tenantId, entry.caseId(), JobStore.Kind.EXTRACT_EVIDENCE,
+                    entry.id(), entry.id()), entry.uploadedAt());
+            });
         } catch (DatabaseAccessException error) {
             throw new EvidenceStorageException("Could not insert case evidence metadata", causeOf(error));
         }

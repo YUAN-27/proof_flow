@@ -10,6 +10,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface InvestigationStore {
+    final class ExtractionPending extends RuntimeException {}
+
     enum Status {
         QUEUED, RUNNING, SUCCEEDED, FAILED
     }

@@ -125,6 +125,11 @@ public final class InvestigationController {
         return problem(HttpStatus.BAD_REQUEST, "INVALID_REQUEST");
     }
 
+    @ExceptionHandler(InvestigationStore.ExtractionPending.class)
+    ProblemDetail extractionPending() {
+        return problem(HttpStatus.CONFLICT, "EXTRACTION_PENDING");
+    }
+
     @ExceptionHandler(DatabaseAccessException.class)
     ProblemDetail unavailable() {
         return problem(HttpStatus.SERVICE_UNAVAILABLE, "STORAGE_UNAVAILABLE");
