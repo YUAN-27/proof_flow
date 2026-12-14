@@ -25,6 +25,8 @@ Java 的 Maven 模块位于 [`apps/business-api/`](apps/business-api)，源码�
 
 ## 本地启动
 
+Windows 端需要联调 MySQL、MinIO、OCR、DeepSeek 和工作台时，参见[本机持久化联调](docs/local-stack.md)。
+
 Windows、Linux 和 macOS 共用仓库根目录的 `Makefile`。安装 GNU Make 与 Docker Compose v2 后，运行 `make help` 查看命令。
 
 运行 `make up` 启动整套服务，默认访问 `http://127.0.0.1:8080/`。运行 `make stop` 停止服务并保留数据卷。需要前端热更新时，参见[工单联调指南](docs/case-api.md)。
