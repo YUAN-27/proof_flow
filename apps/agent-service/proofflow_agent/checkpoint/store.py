@@ -93,13 +93,17 @@ class JsonCheckpointStore(CheckpointStore):
             updated = _append(history, checkpoint)
             if updated is history:
                 return
-            temporary = NamedTemporaryFile(dir=self._directory, suffix=".tmp", delete=False)
-            pending = Path(temporary.name)
-            try:
-                with temporary:
-                    temporary.write(_HISTORY_JSON.dump_json(updated, indent=2))
-                    temporary.flush()
-                    os.fsync(temporary.fileno())
-                pending.replace(path)
-            finally:
-                pending.unlink(missing_ok=True)
+            atomic_write(path, _HISTORY_JSON.dump_json(updated, indent=2))
+
+
+def atomic_write(path: Path, content: bytes) -> None:
+    temporary = NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False)
+    pending = Path(temporary.name)
+    try:
+        with temporary:
+            temporary.write(content)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)

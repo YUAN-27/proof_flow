@@ -57,6 +57,12 @@ class InvestigationRuntime:
 
         while True:
             revision = len(steps) + 3
+            if (
+                revision == len(history)
+                and history[revision - 1].status == RunStatus.FAILED
+                and history[revision - 1].step is None
+            ):
+                return RunResult(history[revision - 1])
             context = PlannerContext(
                 run_id, tuple(step.model_copy(deep=True) for step in steps),
                 remaining_tool_steps=self._max_tool_steps - len(steps),

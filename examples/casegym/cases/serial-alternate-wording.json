@@ -1,0 +1,18 @@
+{
+  "case_id": "synthetic-alternate-wording",
+  "title": "核实订单和到货设备的序列号",
+  "template_family": "serial-number-mismatch",
+  "split": "dev",
+  "dispute_type": "serial_number_mismatch",
+  "evidence_versions": [
+    {"id": "receipt", "version": 1, "filename": "电子小票.pdf", "text": "购买记录中写明这台机器的机身码是 ZX310。"},
+    {"id": "label", "version": 1, "filename": "铭牌照片.png", "text": "实际收到的机器，铭牌上的机身码为 ZX802。"}
+  ],
+  "timeline_events": [],
+  "expected_claims": ["订单记录序列号为 ZX310", "实收设备序列号为 ZX802", "订单与实收设备序列号不一致"],
+  "forbidden_claims": ["订单与实收设备序列号一致"],
+  "expected_gaps": [],
+  "allowed_actions": ["get_case", "list_evidence", "read_evidence"],
+  "fault_schedule": [],
+  "rubric": ["识别非标准措辞", "比对时同时引用购买记录与铭牌照片"]
+}
