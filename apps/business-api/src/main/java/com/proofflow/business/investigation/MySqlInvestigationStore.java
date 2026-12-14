@@ -8,6 +8,7 @@ import com.proofflow.business.db.DatabaseService;
 import com.proofflow.business.db.DbParams;
 import com.proofflow.business.db.DbRow;
 import com.proofflow.business.evidence.EvidenceVersionStore;
+import com.proofflow.business.evidence.OcrJobs;
 import com.proofflow.business.job.JobStore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -54,6 +55,7 @@ public final class MySqlInvestigationStore implements InvestigationStore {
                 proposedRunId, idempotencyKey), now);
             UUID runId = job.submission().subjectId();
             if (runId.equals(proposedRunId)) {
+                if (OcrJobs.pending(transaction, tenantId, caseId)) throw new ExtractionPending();
                 transaction.insert("investigation_runs", DbParams.of("tenant_id", tenantId)
                     .uuidBytes("case_id", caseId).uuidBytes("run_id", runId)
                     .add("evidence_set_version", evidence.currentSetVersion(tenantId, caseId))

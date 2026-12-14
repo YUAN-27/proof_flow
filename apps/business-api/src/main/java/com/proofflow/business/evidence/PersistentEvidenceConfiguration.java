@@ -2,6 +2,7 @@ package com.proofflow.business.evidence;
 
 import com.proofflow.business.db.DatabaseAccessException;
 import com.proofflow.business.db.DatabaseService;
+import com.proofflow.business.job.JobStore;
 import io.minio.MinioClient;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -26,6 +27,7 @@ class PersistentEvidenceConfiguration {
 
     @Bean
     EvidenceRepository persistentEvidenceRepository(DatabaseService database,
+                                                    JobStore jobs,
                                                     MinioClient evidenceMinioClient,
                                                     Environment environment) {
         try {
@@ -42,6 +44,6 @@ class PersistentEvidenceConfiguration {
         var objects = new MinioEvidenceObjectStore(evidenceMinioClient,
             environment.getProperty("proofflow.evidence.minio.bucket", "proofflow-evidence"));
         objects.ensureBucket();
-        return new PersistentEvidenceRepository(new MySqlEvidenceMetadataRepository(database), objects);
+        return new PersistentEvidenceRepository(new MySqlEvidenceMetadataRepository(database, jobs), objects);
     }
 }
