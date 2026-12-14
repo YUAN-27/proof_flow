@@ -122,6 +122,42 @@ def test_model_failure_reports_internal_error_without_publishing_a_rule_result(t
     assert "report" not in java.results[0]
 
 
+def test_reclaim_after_lost_failure_completion_preserves_original_error_code(tmp_path):
+    java = JavaFixture()
+    calls = 0
+
+    def inference_handle(_request):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json={
+            "stop_reason": "tool_use",
+            "content": [{"type": "tool_use", "name": "read_evidence", "input": {"index": 0}}],
+        })
+
+    async def lost_response(request):
+        response = await java.handle(request)
+        if request.url.path.endswith("/complete"):
+            raise httpx.ReadTimeout("no reply")
+        return response
+
+    async def launch(handle):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(inference_handle)) as client:
+            provider = DeepSeekMessages(client, token=str(uuid4()), model="test")
+            return await attempt(handle, tmp_path, provider=provider)
+
+    with pytest.raises(httpx.ReadTimeout):
+        asyncio.run(launch(lost_response))
+    assert calls == 1
+    assert java.results[0]["errorCode"] == "INTERNAL_ERROR"
+    assert asyncio.run(launch(java.handle))
+    assert calls == 1
+    assert java.results[1]["errorCode"] == "INTERNAL_ERROR"
+    assert "report" not in java.results[1]
+    assert not list(tmp_path.rglob("*.json"))
+
+
 def test_reclaim_reuses_the_read_prefix_and_revalidates_citations(tmp_path):
     java = JavaFixture()
 
