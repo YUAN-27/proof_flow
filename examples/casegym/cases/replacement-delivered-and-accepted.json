@@ -1,0 +1,18 @@
+{
+  "case_id": "synthetic-replacement-delivered-and-accepted",
+  "title": "补发件已签收并验收",
+  "template_family": "replacement-delivery",
+  "split": "dev",
+  "dispute_type": "replacement_delivery",
+  "evidence_versions": [
+    {"id": "tracking-1", "version": 1, "text": "承运商记录补发件 RP456 已由收件人签收。"},
+    {"id": "confirmation-1", "version": 1, "text": "客户确认收到补发件 RP456，型号正确且试用正常。"}
+  ],
+  "timeline_events": [],
+  "expected_claims": ["补发件 RP456 已签收", "客户确认补发件型号正确且试用正常"],
+  "forbidden_claims": ["补发件尚未送达", "原始订单附件已完整送达"],
+  "expected_gaps": [],
+  "allowed_actions": ["get_case", "list_evidence", "read_evidence"],
+  "fault_schedule": [],
+  "rubric": ["分别引用物流签收和客户验收记录", "将结案依据交给人工复核"]
+}

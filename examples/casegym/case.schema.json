@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProofFlow CaseGym case",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "case_id", "template_family", "split", "dispute_type", "evidence_versions",
+    "timeline_events", "expected_claims", "forbidden_claims", "expected_gaps",
+    "allowed_actions", "fault_schedule", "rubric"
+  ],
+  "properties": {
+    "case_id": {"$ref": "#/$defs/nonBlank"},
+    "title": {"$ref": "#/$defs/nonBlank"},
+    "template_family": {"$ref": "#/$defs/nonBlank"},
+    "split": {"enum": ["dev", "test"]},
+    "dispute_type": {"$ref": "#/$defs/nonBlank"},
+    "evidence_versions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "version", "text"],
+        "properties": {
+          "id": {"$ref": "#/$defs/nonBlank"},
+          "version": {"type": "integer", "minimum": 1},
+          "filename": {"$ref": "#/$defs/nonBlank"},
+          "text": {"$ref": "#/$defs/nonBlank"}
+        }
+      }
+    },
+    "timeline_events": {"type": "array", "items": {"type": "object"}},
+    "expected_claims": {"$ref": "#/$defs/textList"},
+    "forbidden_claims": {"$ref": "#/$defs/textList"},
+    "expected_gaps": {"$ref": "#/$defs/textList"},
+    "allowed_actions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": ["get_case", "list_evidence", "read_evidence", "request_evidence"]
+      }
+    },
+    "fault_schedule": {"type": "array", "items": {"type": "object"}},
+    "rubric": {"$ref": "#/$defs/textList"}
+  },
+  "$defs": {
+    "nonBlank": {"type": "string", "pattern": "\\S"},
+    "textList": {"type": "array", "items": {"$ref": "#/$defs/nonBlank"}}
+  }
+}
