@@ -37,9 +37,19 @@ class InvestigationRuntime:
         self._verifier = verifier
         self._max_tool_steps = max_tool_steps
 
-    async def run(self, run_id: str) -> RunResult:
-        if self._checkpoints.load(run_id) is not None:
+    async def run(self, run_id: str, *, resume: bool = False) -> RunResult:
+        """Replay the deterministic read plan against saved results, then continue live."""
+        history = self._checkpoints.history(run_id)
+        if history and not resume:
             raise CheckpointConflict("A checkpoint already exists for this run")
+        for index, saved in enumerate(history, start=1):
+            if saved.run_id != run_id or saved.revision != index:
+                raise CheckpointConflict("Invalid run or revision sequence")
+            if index >= 3 and saved.status != RunStatus.RUNNING and index != len(history):
+                raise CheckpointConflict("History continues past a terminal checkpoint")
+            if index >= 3 and saved.status == RunStatus.RUNNING and saved.step is None:
+                raise CheckpointConflict("Missing tool result")
+        # Both stores enforce equality when re-saving an existing revision.
         self._checkpoints.save(RunCheckpoint(run_id=run_id, revision=1, status=RunStatus.QUEUED))
         self._checkpoints.save(RunCheckpoint(run_id=run_id, revision=2, status=RunStatus.RUNNING))
         steps: list[ToolStep] = []
@@ -62,7 +72,15 @@ class InvestigationRuntime:
             if len(steps) == self._max_tool_steps:
                 return self._failed(run_id, revision, RunErrorCode.INTERNAL_ERROR)
 
-            step = await self._run_tool(run_id, action)
+            if resume and action.name == ToolName.REQUEST_EVIDENCE:
+                raise CheckpointConflict("Recovery only supports read-only investigations")
+            if revision <= len(history):
+                step = history[revision - 1].step
+                if (step is None or step.name != action.name
+                        or step.arguments != {**action.arguments, "runId": run_id}):
+                    raise CheckpointConflict("Saved step differs from the current plan")
+            else:
+                step = await self._run_tool(run_id, action)
             if step.error_code is not None:
                 return self._failed(run_id, revision, RunErrorCode.TOOL_ERROR, step=step)
             if step.name == ToolName.READ_EVIDENCE and isinstance(step.result, ReadEvidenceOutput):

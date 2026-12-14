@@ -4,16 +4,17 @@ import argparse
 import asyncio
 import logging
 import os
+from pathlib import Path
 from uuid import UUID
 
 import httpx
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, ValidationError
 
-from proofflow_agent.adapters.java_http import JavaHttpTools
-from proofflow_agent.checkpoint.store import MemoryCheckpointStore
+from proofflow_agent.adapters.java_http import JavaHttpTools, LeaseLost, retryable_request
+from proofflow_agent.checkpoint.store import CheckpointConflict, JsonCheckpointStore, MemoryCheckpointStore
 from proofflow_agent.context.builder import ContextBudget, ContextBuilder
 from proofflow_agent.planner.evidence import EvidencePlanner
-from proofflow_agent.runtime.investigation import InvestigationRuntime
+from proofflow_agent.runtime.investigation import InvestigationRuntime, RunResult
 from proofflow_agent.schemas.report import AgentModel, EvidenceSetVersion, PositiveVersion, RunErrorCode
 from proofflow_agent.tools.registry import ToolRegistry
 from proofflow_agent.verifier.citations import ExactVersionVerifier
@@ -32,8 +33,38 @@ class Lease(AgentModel):
     evidence_set_version: EvidenceSetVersion
 
 
+async def _run_with_heartbeat(
+    runtime: InvestigationRuntime, client: httpx.AsyncClient, auth: dict[str, str],
+    lease: Lease, interval: float,
+) -> RunResult:
+    async def heartbeat() -> None:
+        while True:
+            await asyncio.sleep(interval)
+            response = await retryable_request(
+                client, "POST", f"{JOBS}/{lease.job_id}/renew", headers=auth,
+                json={"runId": str(lease.run_id), "jobVersion": lease.job_version},
+            )
+            response.raise_for_status()
+            if response.status_code != 204:
+                raise LeaseLost()
+
+    task = asyncio.create_task(runtime.run(str(lease.run_id), resume=True))
+    pulse = asyncio.create_task(heartbeat())
+    try:
+        await asyncio.wait((task, pulse), return_when=asyncio.FIRST_COMPLETED)
+        if pulse.done():
+            pulse.result()
+        return task.result()
+    finally:
+        # Cancellation must also stop a blocked GET or a heartbeat in backoff.
+        for child in (task, pulse):
+            child.cancel()
+        await asyncio.gather(task, pulse, return_exceptions=True)
+
+
 async def work_once(
     client: httpx.AsyncClient, token: str, *, budget: ContextBudget = ContextBudget(),
+    checkpoint_dir: Path | None = None, heartbeat_interval: float = 40,
 ) -> bool:
     auth = {"Authorization": f"Bearer {token}"}
     response = await client.post(f"{JOBS}/claim", headers=auth, follow_redirects=False)
@@ -44,21 +75,34 @@ async def work_once(
     tools = JavaHttpTools(client, service_token=token, lease_headers={
         "X-Job-Id": str(lease.job_id), "X-Job-Version": str(lease.job_version),
     })
-    # Each attempt starts from the pinned snapshot, including after a lease is reclaimed.
+    # Reclaims change the fencing version, not the identity of the frozen inputs.
+    store = MemoryCheckpointStore() if checkpoint_dir is None else JsonCheckpointStore(
+        checkpoint_dir / f"{lease.job_id}-{lease.case_id}-{lease.evidence_set_version}"
+    )
     runtime = InvestigationRuntime(
         EvidencePlanner(
             case_id=str(lease.case_id), snapshot=lease.evidence_set_version,
             builder=ContextBuilder(budget),
         ),
-        ToolRegistry(tools), MemoryCheckpointStore(), verifier=ExactVersionVerifier(),
+        ToolRegistry(tools), store, verifier=ExactVersionVerifier(),
     )
     payload: dict[str, object] = {"runId": str(lease.run_id), "jobVersion": lease.job_version}
     try:
-        checkpoint = (await runtime.run(str(lease.run_id))).checkpoint
+        result = await _run_with_heartbeat(runtime, client, auth, lease, heartbeat_interval)
+        checkpoint = result.checkpoint
         if checkpoint.report is not None:
             payload["report"] = checkpoint.report.model_dump(mode="json", by_alias=True)
         else:
             payload["errorCode"] = checkpoint.error_code or RunErrorCode.INTERNAL_ERROR
+    except LeaseLost:
+        log.warning("Lease lost, stopping investigation")
+        return False
+    except httpx.HTTPError:
+        # A failed heartbeat leaves ownership uncertain. Let Java reassign the job.
+        raise
+    except (CheckpointConflict, ValidationError):
+        log.error("Investigation history conflicts with the current plan")
+        payload["errorCode"] = RunErrorCode.VERIFICATION_FAILED
     except Exception as exc:
         log.error("Investigation stopped (%s)", type(exc).__name__)
         payload["errorCode"] = RunErrorCode.INTERNAL_ERROR
@@ -71,15 +115,22 @@ async def work_once(
         log.warning("Discarding stale investigation result")
         return False
     response.raise_for_status()
+    if response.status_code == 204 and isinstance(store, JsonCheckpointStore):
+        try:
+            store.discard(str(lease.run_id))
+        except OSError:
+            log.warning("Could not clean up acknowledged checkpoint")
     return True
 
 
 async def serve(*, once: bool, budget: ContextBudget = ContextBudget()) -> None:
     token = os.environ["PROOFFLOW_WORKER_TOKEN"]
+    directory = os.environ.get("PROOFFLOW_CHECKPOINT_DIR")
+    checkpoint_dir = Path(directory) if directory else None
     async with httpx.AsyncClient(base_url=os.environ["PROOFFLOW_BUSINESS_URL"], timeout=10) as client:
         while True:
             try:
-                processed = await work_once(client, token, budget=budget)
+                processed = await work_once(client, token, budget=budget, checkpoint_dir=checkpoint_dir)
             except httpx.HTTPError as exc:
                 if once or (isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500):
                     raise
