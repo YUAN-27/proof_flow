@@ -134,7 +134,17 @@ def next_attachment(items: Iterable[EvidenceVersion], gaps: tuple[Gap, ...]) -> 
     return max(items, key=priority)
 
 
-def build_report(run_id: str, case: CaseSnapshot, reads: Iterable[ReadEvidenceOutput]) -> InvestigationReport:
+@dataclass(frozen=True)
+class Observation:
+    read_index: int
+    kind: str
+    value: str
+
+
+def build_report(
+    run_id: str, case: CaseSnapshot, reads: Iterable[ReadEvidenceOutput], *,
+    observations: Iterable[Observation] = (),
+) -> InvestigationReport:
     orders: Sources = {}
     devices: Sources = {}
     signed: Sources = {}
@@ -145,8 +155,10 @@ def build_report(run_id: str, case: CaseSnapshot, reads: Iterable[ReadEvidenceOu
     topic = f"{case.title} {case.description or ''}"
     check_serial = "序列号" in topic
     check_replacement = "补发" in topic
+    references = []
     for read in reads:
         citation = EvidenceReference(evidence_id=read.evidence.evidence_id, version=read.evidence.version)
+        references.append(citation)
         text = normalize("NFKC", read.text)
         check_serial |= "序列号" in text
         check_replacement |= "补发" in text
@@ -160,6 +172,16 @@ def build_report(run_id: str, case: CaseSnapshot, reads: Iterable[ReadEvidenceOu
                     if citation not in refs:
                         refs.append(citation)
                     break
+
+    # Model evidence can supplement but never erase a rule-detected conflict.
+    by_kind = {"order": orders, "device": devices, "signed": signed, "accepted": accepted, "rejected": rejected}
+    for item in observations:
+        citation = references[item.read_index]
+        refs = by_kind[item.kind].setdefault(item.value, [])
+        if citation not in refs:
+            refs.append(citation)
+        check_serial |= item.kind in ("order", "device")
+        check_replacement |= item.kind in ("signed", "accepted", "rejected")
 
     findings = _Findings()
     if check_serial:

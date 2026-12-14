@@ -41,6 +41,12 @@ class ContextBuilder:
         self.budget = budget
         self._count = count_tokens
 
+    def fits(self, text: str) -> bool:
+        cost = self._count(text)
+        if cost < 0:
+            raise ValueError("Negative token count")
+        return cost <= self.budget.available
+
     def build(
         self,
         case: CaseSnapshot,
@@ -59,7 +65,4 @@ class ContextBuilder:
             if statements:
                 selected.append(read.model_copy(update={"text": "。".join(statements)}))
         context = EvidenceContext(case=case, reads=tuple(selected))
-        cost = self._count(context.model_dump_json(by_alias=True))
-        if cost < 0:
-            raise ValueError("Negative token count")
-        return context if cost <= self.budget.available else None
+        return context if self.fits(context.model_dump_json(by_alias=True)) else None
