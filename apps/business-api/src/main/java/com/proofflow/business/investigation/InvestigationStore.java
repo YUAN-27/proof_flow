@@ -1,5 +1,7 @@
 package com.proofflow.business.investigation;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
@@ -16,6 +18,7 @@ public interface InvestigationStore {
         TOOL_ERROR, VERIFICATION_FAILED, INTERNAL_ERROR
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     record Run(UUID id, UUID caseId, long evidenceSetVersion, Status status, Instant createdAt,
                ErrorCode errorCode) {}
 
