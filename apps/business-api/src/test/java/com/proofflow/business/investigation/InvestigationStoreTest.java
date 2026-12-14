@@ -158,6 +158,35 @@ class InvestigationStoreTest {
     }
 
     @Test
+    void heartbeatExtendsOnlyTheBoundClaimAndNeverRevivesExpiredWork() {
+        var service = new InvestigationJobService(database, jobs, runs);
+        var run = runs.start(tenant, caseId, UUID.randomUUID(), NOW).orElseThrow();
+        Duration ttl = Duration.ofMinutes(2);
+        var first = service.claim(tenant, NOW, ttl).orElseThrow();
+        UUID job = first.jobId();
+        long version = first.jobVersion();
+        Instant tick = NOW.plusSeconds(40);
+        assertThat(service.renew("other", job, version, run.id(), tick, ttl)).isFalse();
+        assertThat(service.renew(tenant, job, version, UUID.randomUUID(), tick, ttl)).isFalse();
+        assertThat(service.renew(tenant, job, version + 1, run.id(), tick, ttl)).isFalse();
+        assertThat(service.renew(tenant, job, version, run.id(), tick, ttl)).isTrue();
+        assertThat(service.renew(tenant, job, version, run.id(), tick.minusSeconds(5), ttl)).isTrue();
+
+        assertThat(service.claim(tenant, first.leaseUntil(), ttl)).isEmpty();
+        var active = service.active(tenant, job, version, run.id(), first.leaseUntil()).orElseThrow();
+        assertThat(active.leaseUntil()).isEqualTo(tick.plus(ttl));
+        Instant expired = active.leaseUntil();
+        assertThat(service.renew(tenant, job, version, run.id(), expired, ttl)).isFalse();
+        var next = service.claim(tenant, expired, ttl).orElseThrow();
+        assertThat(next.jobVersion()).isGreaterThan(version);
+        assertThat(jobs.renew(tenant, job, version, expired.plusSeconds(1), ttl)).isFalse();
+        assertThat(service.renew(tenant, job, next.jobVersion(), run.id(), expired.plusSeconds(1), ttl)).isTrue();
+        assertThat(service.fail(tenant, job, next.jobVersion(), run.id(),
+            InvestigationStore.ErrorCode.TOOL_ERROR, expired.plus(ttl))).isTrue();
+        assertThat(jobs.renew(tenant, job, next.jobVersion(), expired.plus(ttl), ttl)).isFalse();
+    }
+
+    @Test
     void claimingAnOrphanJobRollsBackItsLease() {
         var orphan = jobs.enqueue(new JobStore.Submission(tenant, caseId, JobStore.Kind.INVESTIGATION,
             UUID.randomUUID(), UUID.randomUUID()), NOW);

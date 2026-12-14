@@ -58,6 +58,11 @@ public final class InvestigationJobService {
                 .map(run -> new Lease(jobId, version, job.leaseUntil(), run.caseId(), runId, run.evidenceSetVersion())));
     }
 
+    public boolean renew(String tenantId, UUID jobId, long version, UUID runId, Instant now, Duration lease) {
+        return active(tenantId, jobId, version, runId, now).isPresent()
+            && jobs.renew(tenantId, jobId, version, now, lease);
+    }
+
     public boolean publish(String tenantId, UUID jobId, long jobVersion, InvestigationStore.Report report,
                            Instant now) {
         return complete(tenantId, jobId, jobVersion, report.runId(), JobStore.State.SUCCEEDED, now,

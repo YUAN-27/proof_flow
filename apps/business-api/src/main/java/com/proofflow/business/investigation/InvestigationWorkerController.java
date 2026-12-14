@@ -21,6 +21,7 @@ import java.util.UUID;
 @RequestMapping("/internal/v1")
 @ConditionalOnProperty(name = "proofflow.cases.repository", havingValue = "mysql")
 final class InvestigationWorkerController {
+    private static final Duration LEASE = Duration.ofMinutes(2);
     private final InvestigationJobService jobs;
     private final CaseRepository cases;
     private final EvidenceVersionStore evidence;
@@ -41,8 +42,19 @@ final class InvestigationWorkerController {
 
     @PostMapping("/investigation-jobs/claim")
     ResponseEntity<Lease> claim() {
-        return jobs.claim(tenant(), Instant.now(), Duration.ofMinutes(2))
+        return jobs.claim(tenant(), Instant.now(), LEASE)
             .map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    record Renewal(long jobVersion, UUID runId) {}
+
+    @PostMapping("/investigation-jobs/{jobId}/renew")
+    ResponseEntity<Void> renew(@PathVariable UUID jobId, @RequestBody Renewal body) {
+        if (body.jobVersion() < 1 || body.runId() == null) {
+            return ResponseEntity.badRequest().build();
+        }
+        boolean renewed = jobs.renew(tenant(), jobId, body.jobVersion(), body.runId(), Instant.now(), LEASE);
+        return ResponseEntity.status(renewed ? HttpStatus.NO_CONTENT : HttpStatus.CONFLICT).build();
     }
 
     record Completion(long jobVersion, UUID runId, InvestigationStore.Report report,
