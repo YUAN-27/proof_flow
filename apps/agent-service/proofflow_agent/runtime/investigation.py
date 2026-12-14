@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from proofflow_agent.checkpoint.models import RunCheckpoint, ToolStep
 from proofflow_agent.checkpoint.store import CheckpointConflict, CheckpointStore
-from proofflow_agent.planner.baseline import Planner, PlannerContext, ToolCall
+from proofflow_agent.planner.baseline import Planner, PlannerContext, ToolCall, VerificationFailure
 from proofflow_agent.schemas.report import EvidenceReference, InvestigationReport, RunErrorCode, RunStatus
 from proofflow_agent.tools.models import ReadEvidenceOutput, ToolError, ToolErrorCode, ToolName
 from proofflow_agent.tools.registry import ToolRegistry
@@ -47,9 +47,14 @@ class InvestigationRuntime:
 
         while True:
             revision = len(steps) + 3
-            context = PlannerContext(run_id, tuple(step.model_copy(deep=True) for step in steps))
+            context = PlannerContext(
+                run_id, tuple(step.model_copy(deep=True) for step in steps),
+                remaining_tool_steps=self._max_tool_steps - len(steps),
+            )
             try:
                 action = await self._planner.next_action(context)
+            except VerificationFailure:
+                return self._failed(run_id, revision, RunErrorCode.VERIFICATION_FAILED)
             except Exception:
                 return self._failed(run_id, revision, RunErrorCode.INTERNAL_ERROR)
             if isinstance(action, InvestigationReport):

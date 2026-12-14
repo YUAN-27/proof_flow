@@ -6,6 +6,19 @@
 
 在 `apps/agent-service/` 执行 `uv run --locked pytest tests/test_casegym_fixtures.py` 验证全部夹具、版本读取和补证幂等行为。
 
+## 从证据生成报告
+
+在仓库根目录运行以下命令，默认调查序列号照片模糊的工单。可用 `--case` 换成其他案例。
+
+```powershell
+uv run --project apps/agent-service --locked python -m examples.casegym.replay --investigate
+uv run --project apps/agent-service --locked python -m examples.casegym.replay --investigate --case examples/casegym/cases/serial-number-confirmed-mismatch.json
+```
+
+`--investigate` 使用中文售后规则，支持对照订单和实收设备的序列号，以及按补发单号区分签收与验收。只有证据正文中的明确陈述能支持结论。工单标题和描述只用于确定要核查的问题。补证建议留给人工复核，不会向客户发送请求。预期答案只在生成报告后参与评分。
+
+每次调查最多调用 8 次工具。查询工单和证据清单后，最多读取 6 份附件。未读完时仅提示人工核对。快照版本、附件版本或提取记录不一致时，调查以 `VERIFICATION_FAILED` 结束，不发布报告。引文核验检查读取过的版本，语义判断仍需人工复核。
+
 ## 回放和评分
 
 在仓库根目录运行：

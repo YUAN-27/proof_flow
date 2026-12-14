@@ -57,10 +57,12 @@ def _run_path(request: RunToolInput) -> str:
 class JavaHttpTools:
     """Uses a caller-owned client configured with the Java base URL and timeouts."""
 
-    def __init__(self, client: httpx.AsyncClient, *, service_token: str) -> None:
+    def __init__(self, client: httpx.AsyncClient, *, service_token: str,
+                 lease_headers: Mapping[str, str] | None = None) -> None:
         if not service_token or not service_token.isascii() or any(char.isspace() for char in service_token):
             raise ValueError("A bearer-safe service credential is required")
         self._client = client
+        self._lease_headers = dict(lease_headers or {})
         self._authorization = f"Bearer {service_token}"
 
     async def _request[ResponseT: AgentModel](
@@ -73,7 +75,7 @@ class JavaHttpTools:
         headers: Mapping[str, str] | None = None,
         body: Mapping[str, object] | None = None,
     ) -> ResponseT:
-        request_headers = {"Authorization": self._authorization}
+        request_headers = {**self._lease_headers, "Authorization": self._authorization}
         if headers is not None:
             request_headers.update(headers)
         try:
