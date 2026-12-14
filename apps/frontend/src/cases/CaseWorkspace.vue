@@ -4,7 +4,6 @@ import CaseEvidencePanel from './CaseEvidencePanel.vue'
 import CaseAuditTimeline from './CaseAuditTimeline.vue'
 import CaseQueue from './CaseQueue.vue'
 import InvestigationRunsPanel from '../runs/InvestigationRunsPanel.vue'
-import InvestigationReviewPanel from '../review/InvestigationReviewPanel.vue'
 import { createCase, readCase, updateCaseStatus } from './caseApi.js'
 
 const props = defineProps({ staffCredential: { type: Object, default: null } })
@@ -34,7 +33,8 @@ const descriptionExpanded = ref(false)
 const descriptionOverflow = ref(false)
 const selectedInQueue = ref(null)
 const auditCount = ref(null)
-const investigationEnabled = false
+const investigationOpen = ref(false)
+const investigation = ref(null)
 
 const token = ref('')
 const title = ref('')
@@ -50,6 +50,8 @@ const descriptionLength = computed(() => Array.from(description.value).length)
 const descriptionTooLong = computed(() => descriptionLength.value > maxDescriptionLength)
 const queueRevision = ref(0)
 const selected = ref(null)
+const attachments = ref(null)
+const extractions = ref([])
 const action = ref('')
 const pending = computed(() => Boolean(action.value))
 const notice = ref(null)
@@ -79,6 +81,7 @@ watch(() => selected.value?.id, () => {
   descriptionOverflow.value = false
   selectedInQueue.value = null
   auditCount.value = null
+  investigationOpen.value = false
 })
 
 watch(
@@ -116,6 +119,7 @@ async function focusDetails() {
 }
 
 function displayCase(record) {
+  if (selected.value?.id !== record.id) extractions.value = []
   selected.value = record
   requiresRefresh.value = false
 }
@@ -378,8 +382,8 @@ function advanceCase() {
             </button>
           </section>
 
-          <!-- [3] 调查与复核（单点 AI 微光高光入口，本期 data-ai-state="unlinked" 静态占位） -->
-          <details :key="selected.id + '-investigation'" class="investigation-details" data-ai-state="unlinked">
+          <details :key="selected.id + '-investigation'" class="investigation-details"
+            :data-ai-state="investigation?.summary.state" @toggle="investigationOpen = $event.currentTarget.open">
             <summary class="investigation-summary">
               <span class="investigation-title-group">
                 <svg class="ai-spark-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -396,24 +400,21 @@ function advanceCase() {
                 <span class="investigation-label">调查与复核</span>
               </span>
               <span class="investigation-summary-meta">
-                <span class="pf-badge pf-badge--neutral ai-state-pill">暂未启用</span>
+                <span v-if="investigation" class="pf-badge ai-state-pill" :class="investigation.summary.badge">
+                  {{ investigation.summary.label }}
+                </span>
                 <span class="disclosure-chevron" aria-hidden="true">▸</span>
               </span>
             </summary>
             <div class="investigation-body">
-              <template v-if="investigationEnabled">
-                <InvestigationRunsPanel />
-                <InvestigationReviewPanel />
-              </template>
-              <div v-else class="investigation-unlinked">
-                <p class="unlinked-title">调查与复核功能暂未启用。</p>
-                <p class="pf-muted">启用后可在此查看调查报告、核对证据并进行人工复核。</p>
-              </div>
+              <InvestigationRunsPanel ref="investigation" :case-id="selected.id" :credential="credential"
+                :open="investigationOpen" :extractions="extractions" @inspect="attachments?.inspect($event)" />
             </div>
           </details>
 
           <!-- [4] 证据附件 -->
-          <CaseEvidencePanel :key="selected.id" :case-id="selected.id" :credential="credential" />
+          <CaseEvidencePanel :key="selected.id" ref="attachments" :case-id="selected.id" :credential="credential"
+            @extractions="extractions = $event" />
 
           <!-- [5] 处理历史（默认折叠，整行可点击，切换工单自动重置） -->
           <details :key="selected.id + '-audit'" class="audit-details">
@@ -915,17 +916,6 @@ function advanceCase() {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--pf-space-4);
-}
-
-.investigation-unlinked {
-  display: grid;
-  gap: 0.25rem;
-}
-
-.unlinked-title {
-  color: var(--pf-text-primary);
-  font-size: var(--pf-text-sm);
-  font-weight: 500;
 }
 
 /* [5] 处理历史默认折叠，整行可点击 */

@@ -1,13 +1,94 @@
 <script setup>
-import { computed } from 'vue'
-import { reviewStatusLabels } from './reviewApi.js'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { investigationErrorMessage, readInvestigationReport } from '../runs/investigationApi.js'
+import { readInvestigationReview, reviewStatusLabels, submitInvestigationReview } from './reviewApi.js'
 
 const props = defineProps({
-  report: { type: Object, default: null },
-  review: { type: Object, default: null },
-  loading: { type: Boolean, default: false },
-  error: { type: String, default: '' },
+  caseId: { type: String, required: true },
+  runId: { type: String, required: true },
+  credential: { type: [String, Object], required: true },
 })
+
+const emit = defineEmits(['inspect'])
+const report = ref(null)
+const review = ref(null)
+const decision = ref('')
+const note = ref('')
+const noteLength = computed(() => Array.from(note.value.trim()).length)
+const loading = ref(false)
+const saving = ref(false)
+const error = ref('')
+const busy = computed(() => loading.value || saving.value)
+const canSubmit = computed(() => review.value?.status === 'PENDING' && decision.value &&
+  !busy.value && !error.value && noteLength.value <= 2000)
+
+const requests = new AbortController()
+const { signal } = requests
+onUnmounted(() => requests.abort())
+onMounted(refresh)
+
+function matchesReport(document, record) {
+  return document.runId === props.runId && record.runId === props.runId &&
+    document.version === record.reportVersion &&
+    Number.isSafeInteger(document.version) && Number.isSafeInteger(record.version)
+}
+
+async function refresh() {
+  if (busy.value) return
+  loading.value = true
+  error.value = ''
+  try {
+    const args = [props.credential, props.caseId, props.runId, signal]
+    const [document, record] = await Promise.all([
+      readInvestigationReport(...args), readInvestigationReview(...args),
+    ])
+    if (signal.aborted) return
+    if (!matchesReport(document, record)) {
+      error.value = '报告与复核版本不一致，请重新加载。'
+      report.value = review.value = null
+      return
+    }
+    if (report.value?.version !== document.version || review.value?.version !== record.version) {
+      decision.value = ''
+      note.value = ''
+    }
+    report.value = document
+    review.value = record
+  } catch (cause) {
+    if (signal.aborted) return
+    report.value = review.value = null
+    error.value = investigationErrorMessage(cause)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function submit() {
+  if (!canSubmit.value) return
+  const submission = {
+    reportVersion: report.value.version,
+    expectedVersion: review.value.version,
+    decision: decision.value,
+    ...(note.value.trim() && { note: note.value.trim() }),
+  }
+  saving.value = true
+  try {
+    const result = await submitInvestigationReview(props.credential, props.caseId, props.runId, submission, signal)
+    if (signal.aborted) return
+    if (!matchesReport(report.value, result) || result.status !== submission.decision) {
+      error.value = '复核结果与提交内容不符，请重新加载。'
+      return
+    }
+    review.value = result
+  } catch (cause) {
+    if (signal.aborted) return
+    // Never resubmit a decision after a conflict or an uncertain write without a fresh read.
+    if ([401, 403, 404].includes(cause.status)) report.value = review.value = null
+    error.value = cause.status ? investigationErrorMessage(cause) : '未能确认复核结果，请重新加载后核对。'
+  } finally {
+    saving.value = false
+  }
+}
 
 const formatter = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 
@@ -18,21 +99,21 @@ const reviewBadgeClasses = {
 }
 
 const isCurrentReview = computed(() => Boolean(
-  props.review
-  && props.report
-  && props.review.runId === props.report.runId
-  && props.review.reportVersion === props.report.version,
+  review.value
+  && report.value
+  && review.value.runId === report.value.runId
+  && review.value.reportVersion === report.value.version,
 ))
 
 const reviewDisplayLabel = computed(() => {
-  if (!props.review) return ''
-  if (props.review.status === 'PENDING') return '待人工复核'
-  return reviewStatusLabels[props.review.status] ?? props.review.status
+  if (!review.value) return ''
+  if (review.value.status === 'PENDING') return '待人工复核'
+  return reviewStatusLabels[review.value.status] ?? review.value.status
 })
 
 const gapPairing = computed(() => {
-  const gaps = props.report?.gaps ?? []
-  const actions = props.report?.actions ?? []
+  const gaps = report.value?.gaps ?? []
+  const actions = report.value?.actions ?? []
   const gapIds = new Set(gaps.map((gap) => gap.id))
   const byGapId = new Map()
   const unmatchedActions = []
@@ -63,9 +144,10 @@ function formatTime(value) {
 </script>
 
 <template>
-  <section class="review-panel" aria-label="人工复核" :aria-busy="loading">
+  <section class="review-panel" aria-label="人工复核" :aria-busy="busy">
     <div class="panel-heading">
       <h4>人工复核</h4>
+      <button type="button" :disabled="busy" @click="refresh">重新加载</button>
       <span v-if="report && loading" class="pf-muted" role="status">更新中…</span>
     </div>
 
@@ -107,20 +189,24 @@ function formatTime(value) {
           <span class="pf-mono pf-muted">v{{ report.version }}</span>
         </div>
 
+        <p v-if="!report.claims.length" class="pf-muted">这份报告没有可引用的结论。</p>
         <div v-if="report.claims.length" class="finding-group">
           <h5>结论与引文</h5>
+          <p class="pf-muted">识别文字可能有误，请点击引文核对原件。PDF 将直接下载。</p>
           <ul class="claims-list">
             <li v-for="(claim, index) in report.claims" :key="index" class="claim-item">
               <p class="claim-text">{{ claim.text }}</p>
               <div v-if="claim.citations?.length" class="citation-list" aria-label="关联证据引文">
-                <span
+                <button type="button"
                   v-for="citation in claim.citations"
                   :key="citation.evidenceId + ':' + citation.version"
                   class="citation-chip pf-mono"
+                  :title="citation.evidenceId"
+                  @click="emit('inspect', citation.evidenceId)"
                 >
                   <span aria-hidden="true">{{ citation.evidenceId.slice(0, 8) }} · v{{ citation.version }}</span>
-                  <span class="pf-sr-only">证据 {{ citation.evidenceId }} 版本 {{ citation.version }}</span>
-                </span>
+                  <span class="pf-sr-only">核对原件 {{ citation.evidenceId }} 版本 {{ citation.version }}</span>
+                </button>
               </div>
             </li>
           </ul>
@@ -150,6 +236,25 @@ function formatTime(value) {
           </ul>
         </div>
       </div>
+      <form v-if="review.status === 'PENDING'" @submit.prevent="submit">
+        <fieldset :disabled="busy || !!error">
+          <legend>复核决定</legend>
+          <label v-for="choice in ['APPROVED', 'CHANGES_REQUESTED']" :key="choice">
+            <input v-model="decision" type="radio" name="decision" :value="choice" required>
+            {{ choice === 'APPROVED' ? '通过' : '需补充' }}
+          </label>
+          <label class="note">
+            复核意见（选填）
+            <textarea v-model="note" rows="3" :aria-invalid="noteLength > 2000" />
+          </label>
+          <div class="submit-row">
+            <span :class="{ 'pf-field-error': noteLength > 2000 }">{{ noteLength }} / 2000 字</span>
+            <button class="pf-btn-primary" type="submit" :disabled="!canSubmit">
+              {{ saving ? '提交中…' : '提交复核' }}
+            </button>
+          </div>
+        </fieldset>
+      </form>
     </template>
   </section>
 </template>
@@ -163,7 +268,13 @@ function formatTime(value) {
   gap: var(--pf-space-3);
 }
 
-.panel-heading {
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; font-size: var(--pf-text-sm); }
+legend { padding: 0 0 var(--pf-space-2); font-weight: 600; }
+label { display: inline-flex; align-items: center; gap: var(--pf-space-1); margin-right: var(--pf-space-3); }
+input[type="radio"] { width: 1rem; height: 1rem; accent-color: var(--pf-accent); }
+.note { display: grid; margin: var(--pf-space-3) 0; }
+.submit-row, .panel-heading {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
