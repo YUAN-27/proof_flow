@@ -1,0 +1,29 @@
+{
+  "calls": [
+    {"name": "get_case"},
+    {"name": "list_evidence"},
+    {"name": "read_evidence", "arguments": {"evidenceId": "order-1", "version": 1}}
+  ],
+  "report": {
+    "runId": "casegym-serial-number-missing",
+    "version": 1,
+    "claims": [
+      {
+        "text": "订单记录序列号为 SN123。",
+        "citations": [{"evidenceId": "order-1", "version": 1}]
+      },
+      {
+        "text": "实收设备的序列号已确认与订单不符。",
+        "citations": [{"evidenceId": "photo-1", "version": 1}]
+      }
+    ],
+    "gaps": [{"id": "readable-serial", "description": "实收设备的可读序列号照片"}],
+    "actions": [
+      {
+        "type": "request_evidence",
+        "gapId": "readable-serial",
+        "description": "请求实收设备的可读序列号照片。"
+      }
+    ]
+  }
+}
