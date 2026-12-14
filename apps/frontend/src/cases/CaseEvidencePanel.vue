@@ -1,12 +1,13 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { downloadEvidence, listEvidence, uploadEvidence } from './caseApi.js'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { downloadEvidence, listEvidence, listExtractions, uploadEvidence } from './caseApi.js'
 
 const props = defineProps({
   caseId: { type: String, required: true },
   credential: { type: [String, Object], required: true },
 })
 
+const emit = defineEmits(['extractions'])
 const maxFileBytes = 10 * 1024 * 1024
 const imageTypes = ['image/png', 'image/jpeg']
 const requests = new AbortController()
@@ -160,6 +161,62 @@ function sizeLabel(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`
 }
 
+const states = ref(new Map())
+const statusError = ref(false)
+const labels = {
+  QUEUED: '等待识别', RUNNING: '正在识别', SUCCEEDED: '已提取文字', FAILED: '无法识别，请核对原件',
+}
+
+watch(entries, (records, _, onCleanup) => {
+  const controller = new AbortController()
+  let timer
+  onCleanup(() => {
+    controller.abort()
+    clearTimeout(timer)
+  })
+  statusError.value = false
+  if (!records?.length) {
+    states.value = new Map()
+    emit('extractions', [])
+    return
+  }
+
+  async function poll() {
+    try {
+      const results = await listExtractions(props.credential, props.caseId, controller.signal)
+      if (controller.signal.aborted) return
+      states.value = new Map(results.map(item => [item.evidenceId, item.state]))
+      emit('extractions', results)
+      if (results.some(item => ['RUNNING', 'QUEUED'].includes(item.state))) {
+        timer = setTimeout(poll, 3000)
+      }
+    } catch (cause) {
+      if (controller.signal.aborted) return
+      statusError.value = ![404, 405].includes(cause.status)
+      states.value = new Map()
+      emit('extractions', [])
+    }
+  }
+  poll()
+})
+
+async function inspect(id) {
+  if (busy.value) return
+  const entry = entries.value?.find(record => record.id === id)
+  if (!entry) {
+    notice.value = { text: '附件不在当前列表，请刷新附件后重试。', error: true }
+    return
+  }
+  const row = document.getElementById('attachment-' + id)
+  row?.focus()
+  if (imageTypes.includes(entry.contentType)) {
+    if (preview.value?.id !== id) await togglePreview(entry)
+  } else {
+    await download(entry)
+  }
+}
+
+defineExpose({ inspect })
 onMounted(refresh)
 onUnmounted(() => {
   requests.abort()
@@ -214,8 +271,9 @@ onUnmounted(() => {
     <p v-if="entries === null && busy" class="pf-muted" role="status">正在加载附件…</p>
     <p v-else-if="unsupported" class="pf-muted" role="status">本部署未启用附件。</p>
     <p v-else-if="entries?.length === 0" class="pf-muted">暂无附件。</p>
-    <ul v-else-if="entries?.length" class="attachment-list">
-      <li v-for="entry in entries" :key="entry.id">
+    <p v-if="statusError" class="pf-field-error" role="alert">无法获取识别进度，请刷新附件。</p>
+    <ul v-if="entries?.length" class="attachment-list">
+      <li v-for="entry in entries" :id="'attachment-' + entry.id" :key="entry.id" tabindex="-1">
         <div class="attachment-row">
           <div class="file-details">
             <span class="file-type-pill pf-mono">{{ fileTypeTag(entry.contentType) }}</span>
@@ -230,6 +288,9 @@ onUnmounted(() => {
                 <span class="pf-mono">{{ sizeLabel(entry.sizeBytes) }}</span>
                 <span aria-hidden="true">·</span>
                 <span>{{ entry.uploadedBy }}</span>
+                <span v-if="states.has(entry.id)" :class="{ 'pf-field-error': states.get(entry.id) === 'FAILED' }">
+                  {{ labels[states.get(entry.id)] }}
+                </span>
               </span>
             </div>
           </div>
