@@ -19,6 +19,31 @@ def replay_cli(*arguments: str) -> dict:
     return json.loads(completed.stdout)
 
 
+def test_investigation_exposes_read_order_and_respects_context_limit() -> None:
+    case = ROOT / "examples/casegym/cases/serial-number-confirmed-mismatch.json"
+    output = replay_cli("--investigate", "--case", str(case))
+    assert output["read_order"] == [
+        {"evidenceId": "order-2", "version": 1},
+        {"evidenceId": "photo-2", "version": 2},
+    ]
+    limited = replay_cli("--investigate", "--context-tokens", "1025", "--reserve-tokens", "1024")
+    assert limited["read_order"] == []
+    assert limited["report"]["gaps"][0]["id"] == "context-limit"
+    assert not limited["report"]["claims"]
+
+
+def test_late_contradiction_reopens_the_parcel_question():
+    case = ROOT / "examples/casegym/cases/replacement-conflicting-feedback.json"
+    output = replay_cli("--investigate", "--case", str(case))
+    plan = output["plan"]
+    assert plan[1]["gap_ids"] == ["accepted-RP456"]
+    assert plan[1]["next_evidence_id"] == "chat-RP456"
+    assert plan[2]["gap_ids"] == [] and plan[2]["remaining"] == 3
+    assert plan[-1] == {"remaining": 0, "gap_ids": ["review-RP456"], "next_evidence_id": None}
+    assert output["score"]["forbidden_claims_found"] == []
+    assert output["score"]["expected_gaps"]["recall"] == 1
+
+
 def test_replay_compares_identical_inputs_with_and_without_the_verifier() -> None:
     result = replay_cli()
     baseline, verified = result["baseline"], result["verified"]

@@ -12,7 +12,7 @@ from proofflow_agent.schemas.report import (
     InvestigationReport,
     RequestEvidenceAction,
 )
-from proofflow_agent.tools.models import CaseSnapshot, ReadEvidenceOutput
+from proofflow_agent.tools.models import CaseSnapshot, EvidenceVersion, ReadEvidenceOutput
 
 
 # Match complete statements so a question, a negation or a tentative reading cannot
@@ -92,6 +92,46 @@ class _Findings:
                 self.request(
                     f"accepted-{parcel}", f"补发件 {parcel} 的验收反馈", f"请客户确认补发件 {parcel} 的型号和试用情况。",
                 )
+
+
+def relevant_statements(text: str) -> Iterable[str]:
+    # Keep the same statement boundaries as the extraction rules, including
+    # questions and negations. File names are scheduling hints only.
+    for sentence in re.split(r"[。;!\r\n]+", normalize("NFKC", text)):
+        if "序列号" in sentence or "补发" in sentence:
+            yield sentence.strip()
+
+
+_HINTS = {
+    "order": ("订单", "下单", "order", "invoice"),
+    "device": ("实收", "机身", "铭牌", "标签", "设备", "photo", "device"),
+    "signed": ("物流", "运单", "签收", "快递", "tracking", "delivery"),
+    "accepted": ("验收", "反馈", "聊天", "客服", "试用", "confirmation", "chat"),
+}
+
+
+def next_attachment(items: Iterable[EvidenceVersion], gaps: tuple[Gap, ...]) -> EvidenceVersion:
+    """Re-evaluate unresolved questions after each read. Ties preserve snapshot order."""
+    needs: list[tuple[str, str]] = []
+    for gap in gaps:
+        kind, _, detail = gap.id.partition("-")
+        if kind == "tracking":
+            needs.extend([("signed", ""), ("accepted", "")])
+        elif kind in ("order", "device"):
+            needs.append((kind, ""))
+        elif kind in ("signed", "accepted", "review"):
+            needs.append(("accepted" if kind == "review" else kind, detail.casefold()))
+
+    def priority(item: EvidenceVersion) -> int:
+        name = normalize("NFKC", item.filename).casefold()
+        best = 0
+        for kind, parcel in needs:
+            category = any(word in name for word in _HINTS[kind])
+            matched = bool(parcel and re.search(r"(?<![a-z0-9])" + re.escape(parcel) + r"(?![a-z0-9])", name))
+            best = max(best, 2 * matched + category)
+        return best
+
+    return max(items, key=priority)
 
 
 def build_report(run_id: str, case: CaseSnapshot, reads: Iterable[ReadEvidenceOutput]) -> InvestigationReport:
