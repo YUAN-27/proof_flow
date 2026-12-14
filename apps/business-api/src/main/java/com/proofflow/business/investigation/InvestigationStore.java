@@ -1,0 +1,87 @@
+package com.proofflow.business.investigation;
+
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface InvestigationStore {
+    enum Status {
+        QUEUED, RUNNING, SUCCEEDED, FAILED
+    }
+
+    enum ErrorCode {
+        TOOL_ERROR, VERIFICATION_FAILED, INTERNAL_ERROR
+    }
+
+    record Run(UUID id, UUID caseId, long evidenceSetVersion, Status status, Instant createdAt,
+               ErrorCode errorCode) {}
+
+    record Page(List<Run> items, boolean hasMore) {}
+
+    record Citation(UUID evidenceId, long version) {
+        public Citation {
+            Objects.requireNonNull(evidenceId, "evidenceId");
+            if (version < 1) {
+                throw new IllegalArgumentException("Citation version must be positive");
+            }
+        }
+    }
+
+    record Claim(String text, List<Citation> citations) {
+        public Claim {
+            citations = List.copyOf(citations);
+            if (text.isBlank() || citations.isEmpty() || new HashSet<>(citations).size() != citations.size()) {
+                throw new IllegalArgumentException("A claim requires text and distinct evidence citations");
+            }
+        }
+    }
+
+    record Gap(String id, String description) {}
+
+    record RequestEvidenceAction(String type, String gapId, String description) {
+        public RequestEvidenceAction {
+            if (!"request_evidence".equals(type) || description.isBlank()) {
+                throw new IllegalArgumentException("Invalid request evidence action");
+            }
+        }
+    }
+
+    record Report(UUID runId, long version, List<Claim> claims, List<Gap> gaps,
+                  List<RequestEvidenceAction> actions) {
+        public Report {
+            Objects.requireNonNull(runId, "runId");
+            if (version < 1) {
+                throw new IllegalArgumentException("Report version must be positive");
+            }
+            claims = List.copyOf(claims);
+            gaps = List.copyOf(gaps);
+            actions = List.copyOf(actions);
+            var gapIds = new HashSet<String>();
+            for (Gap gap : gaps) {
+                if (gap.id().isBlank() || gap.description().isBlank() || !gapIds.add(gap.id())) {
+                    throw new IllegalArgumentException("A report requires unique, nonblank gap IDs and descriptions");
+                }
+            }
+            if (actions.stream().anyMatch(action -> !gapIds.contains(action.gapId()))) {
+                throw new IllegalArgumentException("Every action must reference a gap in the report");
+            }
+        }
+    }
+
+    Optional<Run> start(String tenantId, UUID caseId, UUID idempotencyKey, Instant now);
+
+    Page list(String tenantId, UUID caseId, int limit, int offset);
+
+    Optional<Run> find(String tenantId, UUID caseId, UUID runId);
+
+    Optional<Report> report(String tenantId, UUID caseId, UUID runId);
+
+    boolean markRunning(String tenantId, UUID caseId, UUID runId);
+
+    boolean publish(String tenantId, UUID caseId, Report report);
+
+    boolean fail(String tenantId, UUID caseId, UUID runId, ErrorCode error);
+}
