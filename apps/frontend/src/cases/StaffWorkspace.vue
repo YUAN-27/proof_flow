@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import CaseWorkspace from './LegacyCaseWorkspace.vue'
+import CaseWorkspace from './CaseWorkspace.vue'
 import { currentStaff, loginStaff, logoutStaff } from './staffApi.js'
 
 const mode = ref('checking')
@@ -64,137 +64,46 @@ onMounted(initialize)
 <template>
   <CaseWorkspace v-if="mode === 'legacy'" />
   <template v-else-if="mode === 'staff'">
-    <Teleport v-if="staff" defer to="#app-header-actions">
-      <div class="staff-bar">
-        <span class="staff-identity">
-          <span class="staff-role">当前客服</span>
-          <span aria-hidden="true">·</span>
-          <code class="pf-mono staff-actor">{{ staff.actorId }}</code>
-        </span>
-        <button type="button" class="pf-btn-ghost staff-logout" :disabled="busy" @click="logout">退出登录</button>
+    <Teleport v-if="staff" to="#account">
+      <div class="staff-bar row">
+        <span class="truncate">客服 {{ staff.actorId }}</span>
+        <button class="ghost" type="button" :disabled="busy" @click="logout">退出登录</button>
       </div>
     </Teleport>
-    <div v-if="!staff" class="staff-login-wrap">
-      <form class="staff-login pf-surface" @submit.prevent="login">
-        <div class="login-heading">
-          <h2>客服登录</h2>
-          <p class="pf-muted">登录工单调查与人工复核工作台。</p>
-        </div>
-        <p v-if="notice" class="pf-notice pf-notice--error" role="alert">{{ notice }}</p>
-        <div class="field">
-          <label for="staff-username">账号</label>
-          <input id="staff-username" v-model="username" autocomplete="username" maxlength="64" required :disabled="busy">
-        </div>
-        <div class="field">
-          <label for="staff-password">密码</label>
-          <input id="staff-password" v-model="password" type="password" autocomplete="current-password" required :disabled="busy">
-        </div>
-        <button type="submit" class="pf-btn-primary login-submit" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
-      </form>
-    </div>
-    <p v-if="staff && notice" class="pf-notice pf-notice--error staff-notice" role="alert">{{ notice }}</p>
+    <form v-else class="staff-login" @submit.prevent="login">
+      <h2>客服登录</h2>
+      <label for="staff-username">账号</label>
+      <input id="staff-username" v-model="username" autocomplete="username" maxlength="64" required :disabled="busy">
+      <label for="staff-password">密码</label>
+      <input id="staff-password" v-model="password" type="password" autocomplete="current-password" required :disabled="busy">
+      <button class="primary" type="submit" :disabled="busy">{{ busy ? '正在登录' : '登录' }}</button>
+    </form>
+    <p v-if="notice" role="alert">{{ notice }}</p>
     <CaseWorkspace v-if="staff" :staff-credential="credential" />
   </template>
-  <p v-else-if="mode === 'checking'" class="state-message pf-muted" role="status">正在检查登录状态…</p>
-  <div v-else class="state-fallback pf-surface">
-    <p class="pf-notice pf-notice--error" role="alert">无法检查登录状态，请确认服务连接后重试。</p>
+  <p v-else-if="mode === 'checking'" role="status">正在检查登录状态。</p>
+  <div v-else>
+    <p role="alert">无法检查登录状态。</p>
     <button type="button" @click="initialize">重试</button>
   </div>
 </template>
 
 <style scoped>
-.staff-bar {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--pf-space-2) var(--pf-space-3);
-}
-
-.staff-identity {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  color: var(--pf-text-muted);
-  font-size: var(--pf-text-xs);
-  white-space: nowrap;
-}
-
-.staff-role {
-  color: var(--pf-text-muted);
-}
-
-.staff-actor {
-  color: var(--pf-text-primary);
-  font-size: var(--pf-text-xs);
-  font-weight: 500;
-}
-
-.staff-logout {
-  min-height: 1.875rem;
-  padding: 0.25rem 0.65rem;
-  font-size: var(--pf-text-xs);
-  color: var(--pf-text-secondary);
-}
-
-.staff-logout:not(:disabled):hover {
-  color: var(--pf-text-primary);
-}
-
-.staff-notice {
-  margin-bottom: var(--pf-space-3);
-}
-
-.staff-login-wrap {
-  padding: clamp(2rem, 8vh, 4.5rem) 0;
-}
-
+.staff-bar { font: var(--type-caption); max-width: 256px; }
+.staff-bar button { flex: none; }
 .staff-login {
   display: grid;
-  gap: var(--pf-space-4);
-  max-width: 24rem;
-  margin: 0 auto;
-  padding: var(--pf-space-6);
-  box-shadow: var(--pf-shadow-elevated);
+  gap: 8px;
+  max-width: 384px;
+  margin: 64px auto 16px;
+  padding: 32px;
+  border-top: 4px solid var(--signal);
+  background: var(--sheet);
+  box-shadow: var(--raised);
 }
-
-.login-heading {
-  display: grid;
-  gap: var(--pf-space-1);
-}
-
-.login-heading h2 {
-  font-size: var(--pf-text-lg);
-  font-weight: 600;
-  color: var(--pf-text-primary);
-}
-
-.field {
-  display: grid;
-  gap: 0.35rem;
-}
-
-.field label {
-  font-size: var(--pf-text-sm);
-  font-weight: 500;
-  color: var(--pf-text-secondary);
-}
-
-.login-submit {
-  width: 100%;
-  margin-top: var(--pf-space-1);
-  min-height: 2.375rem;
-}
-
-.state-message {
-  margin: var(--pf-space-6) 0;
-}
-
-.state-fallback {
-  display: grid;
-  gap: var(--pf-space-3);
-  justify-items: start;
-  max-width: 28rem;
-  margin: var(--pf-space-6) auto;
-  padding: var(--pf-space-5);
-}
+.staff-login h2 { margin: 0 0 8px; }
+.staff-login label { margin-top: 8px; font: var(--type-control); }
+.staff-login button { margin-top: 16px; }
+.staff-login + p { text-align: center; color: var(--danger); }
+@media (max-width: 640px) { .staff-bar span { display: none; } }
 </style>
