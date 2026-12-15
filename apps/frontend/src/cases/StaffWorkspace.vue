@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import CaseWorkspace from './CaseWorkspace.vue'
+import CaseWorkspace from './LegacyCaseWorkspace.vue'
 import { currentStaff, loginStaff, logoutStaff } from './staffApi.js'
 
 const mode = ref('checking')
