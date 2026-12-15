@@ -1,9 +1,9 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import CaseEvidencePanel from './CaseEvidencePanel.vue'
-import CaseAuditTimeline from './CaseAuditTimeline.vue'
-import CaseQueue from './CaseQueue.vue'
-import InvestigationRunsPanel from '../runs/InvestigationRunsPanel.vue'
+import CaseEvidencePanel from './LegacyCaseEvidencePanel.vue'
+import CaseAuditTimeline from './LegacyCaseAuditTimeline.vue'
+import CaseQueue from './LegacyCaseQueue.vue'
+import InvestigationRunsPanel from '../runs/LegacyInvestigationRunsPanel.vue'
 import { createCase, readCase, updateCaseStatus } from './caseApi.js'
 
 const props = defineProps({ staffCredential: { type: Object, default: null } })

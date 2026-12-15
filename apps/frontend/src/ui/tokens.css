@@ -1,0 +1,77 @@
+:root {
+  color-scheme: light;
+  --paper: #f6f7f9;
+  --sheet: #fff;
+  --wash: #eceef2;
+  --rule: #e1e3e8;
+  --control: #888e9a;
+  --secondary: #4b5260;
+  --ink: #20222a;
+  --tint: #eceefe;
+  --accent: #474fbb;
+  --action: #535ac6;
+  --pressed: #4046ac;
+  --on-action: #fff;
+  --signal: #df622b;
+  --danger: #b12b3e;
+  --alert: #fef0f0;
+  --positive: #157159;
+  --working: #955005;
+  --overlay: #08091580;
+  --raised: 0 12px 40px #10142b24, 0 2px 6px #10142b12;
+  --text-primary: var(--ink);
+  --text-secondary: var(--secondary);
+  --text-tertiary: #646b7a;
+  --text-placeholder: #6c7382;
+  --text-disabled: #9096a4;
+  --text-accent: var(--accent);
+  --font-sans: "Inter", "MiSans", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, ui-monospace, monospace;
+  --type-display: 600 28px/1.35 var(--font-sans);
+  --type-page: 600 24px/1.4 var(--font-sans);
+  --type-section: 550 18px/1.5 var(--font-sans);
+  --type-component: 500 15px/1.5 var(--font-sans);
+  --type-body: 400 14px/1.65 var(--font-sans);
+  --type-control: 450 14px/1.5 var(--font-sans);
+  --type-nav: 450 13px/1.5 var(--font-sans);
+  --type-list: 400 13px/1.5 var(--font-sans);
+  --type-caption: 400 12px/1.5 var(--font-sans);
+  --type-reading: 400 15px/1.8 var(--font-sans);
+  --type-code: 400 12px/1.5 var(--font-mono);
+  --type-brand: 600 16px/1.5 var(--font-sans);
+  --type-file: 400 13px/18px var(--font-sans);
+  --weight-emphasis: 550;
+  --reading-width: 42rem;
+  --radius: 6px;
+  --gap: 8px;
+  --gutter: 20px;
+  --row: 44px;
+  --speed: 140ms;
+  --sidebar: 244px;
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --text-tertiary: #888e9c;
+  --text-placeholder: #7d8391;
+  --text-disabled: #5d6270;
+  --paper: #121316;
+  --sheet: #191a1e;
+  --wash: #25272e;
+  --rule: #303239;
+  --control: #737884;
+  --secondary: #adb2bf;
+  --ink: #eff0f4;
+  --tint: #292c4a;
+  --accent: #b0b6ff;
+  --action: #575fcb;
+  --pressed: #4950b3;
+  --signal: #ff9966;
+  --danger: #ff9b9b;
+  --alert: #391f26;
+  --positive: #73d4b1;
+  --working: #f6c379;
+  --overlay: #030409b3;
+  --raised: 0 16px 48px #0006;
+}
+@media (prefers-reduced-motion: reduce) { :root { --speed: 0ms; } }
+@media (max-width: 640px) { :root { --gutter: 12px; } }
