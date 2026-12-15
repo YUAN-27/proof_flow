@@ -24,6 +24,8 @@ const run = record({
   errorCode: optional(known(runErrorLabels)),
 })
 export const validRuns = list(item => run(item) && (item.status === 'FAILED') === Boolean(item.errorCode))
+// A page of runs must belong to the case the operator is reading.
+export const validRunsFor = (caseId, items) => validRuns(items) && items.every(item => item.caseId === caseId)
 const citation = record({ evidenceId: uuid, version })
 const claim = record({
   text,

@@ -9,13 +9,14 @@ npm --prefix apps/frontend ci
 make test
 ```
 
-本地 `make test` 运行 Java 和 Agent 测试，以及前端 lint 和构建。需要 GNU Make、JDK 21、Maven、Python 3.12、uv、Node.js 22.12 或更高版本，以及 npm。Agent 的测试依赖由 uv 从 `uv.lock` 同步。
+本地 `make test` 运行 Java 和 Agent 测试，以及前端 lint、单元测试和构建。需要 GNU Make、JDK 21、Maven、Python 3.12、uv、Node.js 22.12 或更高版本，以及 npm。Agent 的测试依赖由 uv 从 `uv.lock` 同步。
 
 如果电脑上装了多个 JDK，可以在本地 `.env.make` 里用 `JAVA_HOME :=` 指定 JDK 21 的安装路径。路径有空格时也直接填写，文件由 Git 忽略。
 
 - `make test-backend` 使用 Maven 运行 Java 测试。现有健康接口测试加载 Spring 应用上下文并使用 MockMvc，属于模块内 HTTP 测试。
 - `make test-agent` 使用 pytest 和 FastAPI TestClient 验证 Agent 的 `/health`。请求在 Python 进程内完成。
-- `make test-frontend` 运行 ESLint 和 Vite 构建。目前没有前端单元测试。运行前需准备 Node.js 22.12 或更高版本，并执行 `npm --prefix apps/frontend ci` 安装锁定的依赖。
+- `make test-frontend` 依次运行 ESLint、Vitest 单元测试和 Vite 构建。运行前需准备 Node.js 22.12 或更高版本，并执行 `npm --prefix apps/frontend ci` 安装锁定的依赖。
+- 前端单元测试在 `apps/frontend/tests/unit/`，用 `npm --prefix apps/frontend run test` 单次执行，`run test:watch` 本地监听。测试在 Node 环境运行，用 Vitest 原生 mock 替掉 `fetch`，不访问网络、数据库、Docker、浏览器或本机字体。现有用例覆盖 Registry 的动态组件校验与转义、人工复核的版本匹配与提交闸门、调查发起的幂等键策略。组件渲染检查复用 Vue 自带的 `vue/server-renderer`，因此未引入 jsdom 或测试工具库。
 
 这些检查不需要启动 Compose。Java 和 Agent 的健康接口测试也不访问其他服务。
 

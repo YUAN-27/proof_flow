@@ -23,7 +23,7 @@ all: build
 
 help:
 	@echo make build           Build the Compose images
-	@echo make test            Run Java and Agent tests plus frontend lint and build
+	@echo make test            Run Java and Agent tests plus frontend lint, unit tests and build
 	@echo make up              Start the Compose stack at http://127.0.0.1:8080/ by default
 	@echo make dev             Start Java and Vite with frontend hot reload
 	@echo make help            List the main commands
@@ -51,6 +51,7 @@ test-backend:
 
 test-frontend:
 	$(NPM) --prefix apps/frontend run lint
+	$(NPM) --prefix apps/frontend run test
 	$(NPM) --prefix apps/frontend run build
 
 test-agent:
