@@ -2,6 +2,9 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import EvidenceImage from './EvidenceImage.vue'
 import { downloadEvidence, listEvidence, listExtractions, uploadEvidence } from './caseApi.js'
+import { imageTypes, maxFileBytes, uploadErrorMessages, validateFile } from './evidenceRules.js'
+import { startExtractionPolling } from './extractionPoll.js'
+import { runUploadQueue } from './uploadQueue.js'
 
 const props = defineProps({
   disabled: Boolean,
@@ -9,8 +12,6 @@ const props = defineProps({
   credential: { type: [String, Object], required: true },
 })
 
-const maxFileBytes = 10 * 1024 * 1024
-const imageTypes = ['image/png', 'image/jpeg', 'image/webp']
 const types = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', pdf: 'application/pdf' }
 
 function extension(name) {
@@ -48,11 +49,7 @@ const labels = {
 
 watch(entries, (records, _, onCleanup) => {
   const controller = new AbortController()
-  let timer
-  onCleanup(() => {
-    controller.abort()
-    clearTimeout(timer)
-  })
+  onCleanup(() => controller.abort())
   statusError.value = false
   if (!records?.length) {
     states.value = new Map()
@@ -60,23 +57,17 @@ watch(entries, (records, _, onCleanup) => {
     return
   }
 
-  async function poll() {
-    try {
-      const results = await listExtractions(props.credential, props.caseId, controller.signal)
-      if (controller.signal.aborted) return
+  startExtractionPolling({
+    signal: controller.signal,
+    read: signal => listExtractions(props.credential, props.caseId, signal),
+    onUpdate: results => {
       states.value = new Map(results.map(item => [item.evidenceId, item.state]))
       emit('extractions', results)
-      if (results.some(item => ['RUNNING', 'QUEUED'].includes(item.state))) {
-        timer = setTimeout(poll, 3000)
-      }
-    } catch (cause) {
-      if (controller.signal.aborted) return
-      statusError.value = ![404, 405].includes(cause.status)
-      states.value = new Map()
-      emit('extractions', [])
-    }
-  }
-  poll()
+    },
+    onUnavailable: () => {
+      statusError.value = true
+    },
+  })
 })
 
 async function inspect(id) {
@@ -97,30 +88,7 @@ async function inspect(id) {
 
 defineExpose({ inspect, isUploading, hasError, hasPending })
 
-function validate(file) {
-  if (/\.(exe|bat|sh|cmd|ps1|com|msi|vbs|js)\s*$/i.test(file.name)) {
-    return '禁止上传程序和脚本。暂不支持 ZIP，可改传截图。'
-  }
-  if (!file.size) return '文件为空，请重新选择。'
-  if (file.size > maxFileBytes) return '文件超过 10 MiB，请压缩或换文件。'
-  if (!/\.(pdf|png|jpe?g)$/i.test(file.name) ||
-      (file.type && !['application/pdf', 'image/png', 'image/jpeg'].includes(file.type))) {
-    return '仅支持 PDF、PNG、JPEG，请换文件。'
-  }
-  return ''
-}
 const notice = ref(null)
-
-const errors = {
-  400: '文件为空或文件名无效。',
-  401: '凭据已失效，请重新登录或检查联调凭据。',
-  403: '上传请求被拒绝，请刷新页面后再试。',
-  404: '工单或附件不存在，或当前服务尚未启用附件 API。',
-  405: '当前服务未启用该附件操作。',
-  413: '单个文件不能超过 10 MiB。',
-  415: '请选择 PDF、PNG 或 JPEG 文件。',
-  503: '当前附件存储空间已满。',
-}
 
 async function run(name, operation) {
   if (busy.value) return
@@ -135,7 +103,7 @@ async function run(name, operation) {
         entries.value = null
         return
       }
-      const message = errors[error.status] || '附件请求失败，请检查连接后重试。'
+      const message = uploadErrorMessages[error.status] || '附件请求失败，请检查连接后重试。'
       notice.value = { text: message, error: true }
       if (error.status === 401) {
         entries.value = null
@@ -160,7 +128,7 @@ function add(files, replace = null) {
   const rows = Array.from(files, file => ({
     key: ++nextId, file, filename: file.name, sizeBytes: file.size,
     contentType: file.type || types[extension(file.name)],
-    error: validate(file), progress: null,
+    error: validateFile(file), progress: null,
   }))
   if (!rows.length) return
   const index = queue.value.indexOf(replace)
@@ -207,7 +175,7 @@ function remove(row) {
 }
 
 function retry(row) {
-  if (validate(row.file) || row.replace) {
+  if (validateFile(row.file) || row.replace) {
     replacing.value = row
     picker.value.click()
   } else {
@@ -218,29 +186,14 @@ function retry(row) {
 async function upload(rows = ready.value) {
   if (busy.value || props.disabled || entries.value === null || !rows.length) return
   await run('upload', async signal => {
-    let count = 0
-    for (const row of rows) {
-      row.error = ''
-      row.progress = 0
-      try {
-        const created = await uploadEvidence(props.credential, props.caseId, row.file, signal, percent => {
-          row.progress = percent
-        })
-        if (signal.aborted) return
+    const count = await runUploadQueue(rows, {
+      signal,
+      send: (row, onProgress) => uploadEvidence(props.credential, props.caseId, row.file, signal, onProgress),
+      onUploaded: (created, row) => {
         entries.value = [...entries.value, created]
         remove(row)
-        count++
-      } catch (error) {
-        if (signal.aborted) return
-        row.replace = [400, 413, 415].includes(error.status)
-        row.error = errors[error.status] || (error.name === 'TimeoutError'
-          ? '上传超时，请刷新附件确认后再重试。'
-          : '未确认上传结果，请刷新附件后再重试。')
-        if (error.status === 401) throw error
-      } finally {
-        row.progress = null
-      }
-    }
+      },
+    })
     if (count) notice.value = { text: '已上传 ' + count + ' 个附件。' }
   })
 }
