@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import InvestigationReviewPanel from '../review/InvestigationReviewPanel.vue'
+import InvestigationReviewPanel from '../review/LegacyInvestigationReviewPanel.vue'
 import {
   createInvestigationRun, investigationErrorMessage, listInvestigationRuns,
   readInvestigationRun, runErrorLabels, runStatusLabels,

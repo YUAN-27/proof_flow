@@ -22,6 +22,7 @@ async function caseHeaders(credential, method, signal) {
 async function request(path, credential, {
   method = 'GET', body, signal, binary, timeout = 5000, headers: additionalHeaders,
 } = {}) {
+  if (import.meta.env.DEV && credential?.demo) return credential.demo.request(path, method, body)
   const headers = { ...additionalHeaders, ...await caseHeaders(credential, method, signal) }
   if (body !== undefined && !(body instanceof FormData)) {
     headers['Content-Type'] = 'application/json'
@@ -82,6 +83,7 @@ export function listEvidence(token, caseId, signal) {
 }
 
 export async function uploadEvidence(credential, caseId, file, signal, onProgress) {
+  if (import.meta.env.DEV && credential?.demo) return credential.demo.upload(caseId, file)
   const body = new FormData()
   body.append('file', file)
   try {
