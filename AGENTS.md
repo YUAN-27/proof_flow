@@ -17,3 +17,12 @@
 - 合并前执行相关单元测试及集成测试。
 - 通过 GitHub PR 和 CI 完成代码交付。
 - 禁止未经授权的 `force push`、`reset --hard` 等破坏性操作。
+
+## 前端设计约束
+
+- 修改 apps/frontend 前必须阅读根目录 DESIGN.md，复用 src/ui 基础组件与 Design Tokens，保持双主题、键盘操作和窄屏可用。
+- Agent 动态界面只能通过 src/ui/registry.js 的白名单与字段校验。禁止生成或注入任意 HTML、CSS、模板、脚本、事件、动态组件路径或未经校验的 props。不得绕过 Registry。
+- UI 变更不得改变业务状态机、证据链、后端契约或 Agent 工作流。交付前运行 lint、build、相关交互和视觉回归检查。
+
+- 排版必须遵守 DESIGN.md 的 Typography 章节。使用 --type-*、--text-* 和本地注册的工作区或阅读变体。禁止组件随意硬编码字号、字重、行高、中文负字距或合成粗体。
+- 新增动态内容必须由 Registry 在本地选择排版，Agent 仅提供语义数据。修改字体后核对许可合规（MiSans 本地切片保持 gitignored，不得提交至仓库）、字形实际命中（不混排两套中文字体）、双主题对比、延迟加载和宽/窄屏长文本截图。
