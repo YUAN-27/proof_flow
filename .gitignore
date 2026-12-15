@@ -30,3 +30,6 @@ data/local/
 target/
 node_modules/
 dist/
+
+# Locally generated MiSans font subsets (not redistributed in Git; run apps/frontend/scripts/prepare-misans.py)
+apps/frontend/src/ui/fonts/misans/
