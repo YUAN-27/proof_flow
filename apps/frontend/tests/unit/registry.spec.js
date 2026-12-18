@@ -67,6 +67,16 @@ describe('Registry 动态组件安全边界', () => {
     planner: 'RULES', caseVersion: 1, evidenceSetVersion: 4, evidenceCount: 3,
     reads: [{ evidenceId: otherEvidenceId, version: 1 }, { evidenceId, version: 2 }],
   }
+  it('运行中只展示同一快照的已完成读取，不提前标注引文核验或缺口', async () => {
+    const live = makeRun({ status: 'RUNNING', evidenceSetVersion: 4, progress: trace })
+    expect(validRuns([live])).toBe(true)
+    expect(validRuns([{ ...live, status: 'SUCCEEDED' }])).toBe(false)
+    expect(validRuns([{ ...live, evidenceSetVersion: 5 }])).toBe(false)
+    const html = await render('progress', { progress: trace })
+    expect(html).toContain('已读 2/3 份')
+    expect(html).not.toMatch(/完成引文核验|未引用|请人工核对/)
+    expect(await render('progress', { progress: { ...trace, text: '原文' } })).toContain(rejectedMessage)
+  })
   it('按读取顺序展示实际使用的证据，并标记未读与未引用', async () => {
     const html = await renderReport(makeReport({ trace }), makeReview())
     expect(html.indexOf(otherEvidenceId)).toBeLessThan(html.indexOf(evidenceId))

@@ -134,7 +134,7 @@ function Start-LocalDatabase {
         GRANT SELECT,INSERT,UPDATE,DELETE ON proof_flow.* TO 'proof_app'@'localhost';
         CREATE TABLE IF NOT EXISTS proof_flow.local_migrations (name VARCHAR(190) PRIMARY KEY, digest CHAR(64) NOT NULL);"
     $migrations = Get-ChildItem -LiteralPath "$ApiRoot/infra/mysql/migrations" -Filter 'V*.sql' | Sort-Object Name
-    if ($migrations.Count -lt 9) { throw 'Need V001-V009 from the OCR dispatch branch.' }
+    if ($migrations.Count -lt 10) { throw 'Need V001-V010 for investigation progress.' }
     foreach ($file in $migrations) {
         $name = $file.Name
         if ($name -notmatch '^V[0-9]+__[a-z0-9_]+\.sql$') { throw 'Unexpected migration file' }
@@ -228,7 +228,7 @@ function Test-LocalInputs {
         $files += @(
             "$mysql/mysqladmin.exe", "$mysql/mysqld.exe", "$mysql/mysql.exe", "$homeDir/bin/minio.exe", "$env:JAVA_HOME/bin/java.exe",
             "$WebRoot/apps/frontend/dist/index.html", "$ApiRoot/apps/business-api/target/business-api-0.1.0-SNAPSHOT.jar",
-            "$ApiRoot/infra/mysql/migrations/V009__investigation_reviews.sql"
+            "$ApiRoot/infra/mysql/migrations/V010__investigation_progress.sql"
         )
     } else {
         foreach ($name in 'api','mysql','minio') {

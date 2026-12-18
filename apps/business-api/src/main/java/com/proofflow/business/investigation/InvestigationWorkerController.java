@@ -57,6 +57,17 @@ final class InvestigationWorkerController {
         return ResponseEntity.status(renewed ? HttpStatus.NO_CONTENT : HttpStatus.CONFLICT).build();
     }
 
+    record Progress(long jobVersion, UUID runId, InvestigationStore.Trace trace) {}
+
+    @PostMapping("/investigation-jobs/{jobId}/progress")
+    ResponseEntity<Void> progress(@PathVariable UUID jobId, @RequestBody Progress body) {
+        if (body.jobVersion() < 1 || body.runId() == null || body.trace() == null) {
+            return ResponseEntity.badRequest().build();
+        }
+        boolean accepted = jobs.progress(tenant(), jobId, body.jobVersion(), body.runId(), body.trace(), Instant.now());
+        return ResponseEntity.status(accepted ? HttpStatus.NO_CONTENT : HttpStatus.CONFLICT).build();
+    }
+
     record Completion(long jobVersion, UUID runId, InvestigationStore.Report report,
                       InvestigationStore.ErrorCode errorCode) {}
 

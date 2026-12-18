@@ -39,9 +39,9 @@ public final class InvestigationJobService {
                     () -> new DatabaseAccessException("Investigation job has no run", null));
 
                 // Reclaiming an expired job keeps the original run and evidence snapshot.
-                boolean running = run.status() == InvestigationStore.Status.RUNNING
-                    || (run.status() == InvestigationStore.Status.QUEUED && runs.markRunning(tenantId, caseId, runId));
-                if (!running) {
+                if (run.status() == InvestigationStore.Status.RUNNING) {
+                    runs.clearProgress(tenantId, caseId, runId);
+                } else if (run.status() != InvestigationStore.Status.QUEUED || !runs.markRunning(tenantId, caseId, runId)) {
                     throw new DatabaseAccessException("Investigation job cannot start its run", null);
                 }
                 return new Lease(job.id(), job.version(), job.leaseUntil(), caseId, runId, run.evidenceSetVersion());
@@ -61,6 +61,11 @@ public final class InvestigationJobService {
     public boolean renew(String tenantId, UUID jobId, long version, UUID runId, Instant now, Duration lease) {
         return active(tenantId, jobId, version, runId, now).isPresent()
             && jobs.renew(tenantId, jobId, version, now, lease);
+    }
+
+    public boolean progress(String tenantId, UUID jobId, long version, UUID runId,
+                            InvestigationStore.Trace trace, Instant now) {
+        return runs.saveProgress(tenantId, jobId, version, runId, trace, now);
     }
 
     public boolean publish(String tenantId, UUID jobId, long jobVersion, InvestigationStore.Report report,

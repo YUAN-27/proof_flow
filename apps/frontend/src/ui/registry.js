@@ -1,6 +1,7 @@
 import { h } from 'vue'
 import InvestigationRunsPanel from '../runs/InvestigationRunsPanel.vue'
 import InvestigationReviewPanel from '../review/InvestigationReviewPanel.vue'
+import InvestigationTrace from '../review/InvestigationTrace.vue'
 import { runStatusLabels, runErrorLabels } from '../runs/investigationApi.js'
 import { reviewStatusLabels } from '../review/reviewApi.js'
 
@@ -18,14 +19,6 @@ function record(fields) {
     && Object.entries(fields).every(([key, check]) => check(value[key]))
 }
 
-const run = record({
-  id: uuid, caseId: uuid, createdAt: date, status: known(runStatusLabels),
-  evidenceSetVersion: n => Number.isSafeInteger(n) && n >= 0,
-  errorCode: optional(known(runErrorLabels)),
-})
-export const validRuns = list(item => run(item) && (item.status === 'FAILED') === Boolean(item.errorCode))
-// A page of runs must belong to the case the operator is reading.
-export const validRunsFor = (caseId, items) => validRuns(items) && items.every(item => item.caseId === caseId)
 const citation = record({ evidenceId: uuid, version })
 const count = n => Number.isSafeInteger(n) && n >= 0
 const trace = record({
@@ -33,6 +26,19 @@ const trace = record({
   caseVersion: version, evidenceSetVersion: count, evidenceCount: count,
   reads: items => Array.isArray(items) && items.length <= 6 && items.every(citation),
 })
+function validTrace(value) {
+  return trace(value) && value.reads.length <= value.evidenceCount &&
+    new Set(value.reads.map(item => item.evidenceId)).size === value.reads.length
+}
+const run = record({
+  id: uuid, caseId: uuid, createdAt: date, status: known(runStatusLabels),
+  evidenceSetVersion: count, progress: optional(validTrace),
+  errorCode: optional(known(runErrorLabels)),
+})
+export const validRuns = list(item => run(item) && (item.status === 'FAILED') === Boolean(item.errorCode)
+  && (!item.progress || (item.status === 'RUNNING' && item.progress.evidenceSetVersion === item.evidenceSetVersion)))
+// A page of runs must belong to the case the operator is reading.
+export const validRunsFor = (caseId, items) => validRuns(items) && items.every(item => item.caseId === caseId)
 const claim = record({
   text,
   citations: items => list(citation)(items) && items.length > 0
@@ -40,7 +46,7 @@ const claim = record({
 })
 const report = record({
   runId: uuid, version, claims: list(claim),
-  trace: optional(trace),
+  trace: optional(validTrace),
   gaps: list(record({ id: text, description: text })),
   actions: list(record({ type: value => value === 'request_evidence', gapId: text, description: text })),
 })
@@ -51,10 +57,8 @@ const review = record({
 function validReport(value) {
   if (!report(value)) return false
   if (value.trace) {
-    const { reads, evidenceCount } = value.trace
-    const versions = new Map(reads.map(item => [item.evidenceId, item.version]))
-    if (reads.length > evidenceCount || versions.size !== reads.length ||
-        value.claims.some(claim => claim.citations.some(ref => versions.get(ref.evidenceId) !== ref.version))) return false
+    const versions = new Map(value.trace.reads.map(item => [item.evidenceId, item.version]))
+    if (value.claims.some(claim => claim.citations.some(ref => versions.get(ref.evidenceId) !== ref.version))) return false
   }
   const gaps = new Set(value.gaps.map(gap => gap.id))
   return gaps.size === value.gaps.length && value.actions.every(action => gaps.has(action.gapId))
@@ -63,6 +67,10 @@ function validReport(value) {
 export const validDecision = record({ report: validReport, review })
 
 const registry = new Map([
+  ['progress', {
+    component: InvestigationTrace, typography: 'workspace-type',
+    validate: record({ progress: validTrace }),
+  }],
   ['runs', {
     component: InvestigationRunsPanel, typography: 'workspace-type',
     validate: record({ runs: value => value === null || validRuns(value) }),

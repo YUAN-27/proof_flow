@@ -1,5 +1,6 @@
 """Minimal investigation runner with typed tools, checkpoints, and an optional verifier."""
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from pydantic import ValidationError
@@ -28,6 +29,7 @@ class InvestigationRuntime:
         *,
         verifier: EvidenceVerifier | None = None,
         max_tool_steps: int = 8,
+        on_checkpoint: Callable[[tuple[ToolStep, ...]], Awaitable[None]] | None = None,
     ) -> None:
         if max_tool_steps < 0:
             raise ValueError("max_tool_steps must be nonnegative")
@@ -36,6 +38,7 @@ class InvestigationRuntime:
         self._checkpoints = checkpoints
         self._verifier = verifier
         self._max_tool_steps = max_tool_steps
+        self._on_checkpoint = on_checkpoint
 
     async def run(self, run_id: str, *, resume: bool = False) -> RunResult:
         """Replay the deterministic read plan against saved results, then continue live."""
@@ -96,6 +99,9 @@ class InvestigationRuntime:
             self._checkpoints.save(
                 RunCheckpoint(run_id=run_id, revision=revision, status=RunStatus.RUNNING, step=step)
             )
+            # A reclaimed lease only needs the latest replayed prefix, not every earlier revision.
+            if self._on_checkpoint is not None and revision >= len(history):
+                await self._on_checkpoint(tuple(steps))
 
     async def _run_tool(self, run_id: str, call: ToolCall) -> ToolStep:
         arguments = {**call.arguments, "runId": run_id}

@@ -1,6 +1,6 @@
 # Investigation Worker HTTP 契约
 
-Java 使用 `proofflow.cases.repository=mysql` 和 V001–V009 迁移。服务端的
+Java 使用 `proofflow.cases.repository=mysql` 和 V001–V010 迁移。服务端的
 `PROOFFLOW_WORKER_TENANT` 固定一个租户，Worker 无权指定租户。两端从环境读取同一
 `PROOFFLOW_WORKER_TOKEN`（至少 32 位随机 Bearer 安全字符），不得复用员工凭证。
 Java 未配置令牌时返回 401，未配置租户时返回 503。跨主机访问使用 HTTPS。
@@ -22,6 +22,18 @@ Worker 配置 `PROOFFLOW_BUSINESS_URL` 为 Java 服务根地址，在 `apps/agen
      evidenceId、version、evidenceVersionId 和 filename。
    - `/investigation-runs/{runId}/evidence/{evidenceId}/versions/{version}` 返回 evidence 和 text。
      只能读取调查创建时锁定的提取版本，其他版本返回 404。
+
+## 运行进度
+
+先应用 V010，更新工作台和 Java，最后更新 Worker。
+`POST /investigation-jobs/{jobId}/progress` 提交 `jobVersion`、`runId` 和 `trace`。
+Worker 在保存证据清单与每次读取的 checkpoint 后，上报当前已完成的全部读取。
+trace 沿用 InvestigationTrace，仅包含规划模式、工单版本、证据集版本、清单总数及有序证据版本。
+
+204 表示已接收或重复。迟到的短前缀不会覆盖较新记录。前缀冲突或快照不符返回 400。
+租约失效返回 409，Worker 停止本轮执行。上报不续租，网络错误不阻止最终报告提交。
+员工查询调查列表或详情时，仅 RUNNING 可含 progress。任务被重新领取或结束时清空，
+调查完成后以报告中的 trace 为准。运行中的读取不代表最终引用。
 
 ## 续租
 

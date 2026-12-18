@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -23,7 +24,7 @@ import java.util.stream.Collectors;
 @ConditionalOnProperty(name = "proofflow.cases.repository", havingValue = "mysql")
 public final class MySqlInvestigationStore implements InvestigationStore {
     private static final String SELECT_RUN = """
-        SELECT run_id, case_id, evidence_set_version, status, error_code, created_at
+        SELECT run_id, case_id, evidence_set_version, status, error_code, created_at, progress_json
         FROM investigation_runs WHERE tenant_id = :tenant AND case_id = :caseId
         """;
 
@@ -74,7 +75,7 @@ public final class MySqlInvestigationStore implements InvestigationStore {
         var rows = database.queryList(SELECT_RUN + """
             ORDER BY created_at DESC, run_id DESC LIMIT :limit OFFSET :offset
             """, caseKey(tenantId, caseId).add("limit", limit + 1).add("offset", offset),
-            MySqlInvestigationStore::mapRun);
+            this::mapRun);
         boolean hasMore = rows.size() > limit;
         return new Page(List.copyOf(rows.subList(0, Math.min(rows.size(), limit))), hasMore);
     }
@@ -90,12 +91,62 @@ public final class MySqlInvestigationStore implements InvestigationStore {
             SELECT report_json FROM investigation_reports
             WHERE tenant_id = :tenant AND case_id = :caseId AND run_id = :runId
             ORDER BY version DESC LIMIT 1
-            """, runKey(tenantId, caseId, runId), row -> decodeReport(row.string("report_json")));
+            """, runKey(tenantId, caseId, runId), row -> decode(row.string("report_json"), Report.class));
     }
 
     @Override
     public boolean markRunning(String tenantId, UUID caseId, UUID runId) {
         return updateState(database, runKey(tenantId, caseId, runId), Status.QUEUED, Status.RUNNING, null);
+    }
+
+    @Override
+    public void clearProgress(String tenantId, UUID caseId, UUID runId) {
+        database.update("""
+            UPDATE investigation_runs SET progress_json = NULL
+            WHERE tenant_id = :tenant AND case_id = :caseId AND run_id = :runId AND status = 'RUNNING'
+            """, runKey(tenantId, caseId, runId));
+    }
+
+    @Override
+    public boolean saveProgress(String tenantId, UUID jobId, long jobVersion, UUID runId, Trace progress, Instant now) {
+        return database.inTransaction(tx -> {
+            // Lock in the same order as claim and completion. A stale worker cannot write after handoff.
+            var owned = tx.queryOne("""
+                SELECT case_id FROM background_jobs WHERE tenant_id = :tenant AND job_id = :jobId
+                  AND subject_id = :runId AND kind = 'INVESTIGATION' AND state = 'RUNNING'
+                  AND version = :version AND lease_until > :now FOR UPDATE
+                """, DbParams.of("tenant", tenantId).uuidBytes("jobId", jobId).uuidBytes("runId", runId)
+                    .add("version", jobVersion).utcMicros("now", now), row -> row.uuidBytes("case_id"));
+            if (owned.isEmpty()) return false;
+            UUID caseId = owned.orElseThrow();
+            Run run = find(tx, caseKey(tenantId, caseId), runId).orElseThrow();
+            if (run.status() != Status.RUNNING) return false;
+            validateTrace(tenantId, run, progress);
+            Trace previous = run.progress();
+            if (previous != null) {
+                int common = Math.min(previous.reads().size(), progress.reads().size());
+                if (!previous.planner().equals(progress.planner()) || previous.caseVersion() != progress.caseVersion()
+                        || !previous.reads().subList(0, common).equals(progress.reads().subList(0, common))) {
+                    throw new IllegalArgumentException("Conflicting progress for the same lease");
+                }
+                if (common == progress.reads().size()) return true;
+            }
+            return tx.update("""
+                UPDATE investigation_runs SET progress_json = :progress
+                WHERE tenant_id = :tenant AND case_id = :caseId AND run_id = :runId AND status = 'RUNNING'
+                """, runKey(tenantId, caseId, runId).add("progress", encode(progress))) == 1;
+        });
+    }
+
+    private Set<Citation> validateTrace(String tenantId, Run run, Trace trace) {
+        var snapshot = evidence.listAt(tenantId, run.caseId(), run.evidenceSetVersion()).stream()
+            .map(reference -> new Citation(reference.evidenceId(), reference.version()))
+            .collect(Collectors.toUnmodifiableSet());
+        if (trace != null && (trace.evidenceSetVersion() != run.evidenceSetVersion()
+                || trace.evidenceCount() != snapshot.size() || !snapshot.containsAll(trace.reads()))) {
+            throw new IllegalArgumentException("Investigation trace does not match the pinned snapshot");
+        }
+        return snapshot;
     }
 
     @Override
@@ -106,14 +157,7 @@ public final class MySqlInvestigationStore implements InvestigationStore {
             if (run.isEmpty() || run.orElseThrow().status() != Status.RUNNING) {
                 return false;
             }
-            var snapshot = evidence.listAt(tenantId, caseId, run.orElseThrow().evidenceSetVersion()).stream()
-                .map(reference -> new Citation(reference.evidenceId(), reference.version()))
-                .collect(Collectors.toUnmodifiableSet());
-            var trace = report.trace();
-            if (trace != null && (trace.evidenceSetVersion() != run.orElseThrow().evidenceSetVersion()
-                    || trace.evidenceCount() != snapshot.size() || !snapshot.containsAll(trace.reads()))) {
-                throw new IllegalArgumentException("Investigation trace does not match the pinned snapshot");
-            }
+            var snapshot = validateTrace(tenantId, run.orElseThrow(), report.trace());
             if (report.claims().stream().flatMap(claim -> claim.citations().stream())
                 .anyMatch(citation -> !snapshot.contains(citation))) {
                 throw new IllegalArgumentException("Report citation is outside the run's evidence snapshot");
@@ -124,7 +168,7 @@ public final class MySqlInvestigationStore implements InvestigationStore {
             }
             transaction.insert("investigation_reports", DbParams.of("tenant_id", tenantId)
                 .uuidBytes("case_id", caseId).uuidBytes("run_id", report.runId())
-                .add("version", report.version()).add("report_json", encodeReport(report)));
+                .add("version", report.version()).add("report_json", encode(report)));
             return true;
         });
     }
@@ -137,14 +181,14 @@ public final class MySqlInvestigationStore implements InvestigationStore {
     private static boolean updateState(DatabaseOperations operations, DbParams key, Status from, Status to,
                                        String error) {
         return operations.update("""
-            UPDATE investigation_runs SET status = :status, error_code = :errorCode
+            UPDATE investigation_runs SET status = :status, error_code = :errorCode, progress_json = NULL
             WHERE tenant_id = :tenant AND case_id = :caseId AND run_id = :runId AND status = :previous
             """, key.add("status", to.name()).add("errorCode", error).add("previous", from.name())) == 1;
     }
 
-    private static Optional<Run> find(DatabaseOperations operations, DbParams key, UUID runId) {
+    private Optional<Run> find(DatabaseOperations operations, DbParams key, UUID runId) {
         return operations.queryOne(SELECT_RUN + "AND run_id = :runId", key.uuidBytes("runId", runId),
-            MySqlInvestigationStore::mapRun);
+            this::mapRun);
     }
 
     private static DbParams caseKey(String tenantId, UUID caseId) {
@@ -155,26 +199,27 @@ public final class MySqlInvestigationStore implements InvestigationStore {
         return caseKey(tenantId, caseId).uuidBytes("runId", runId);
     }
 
-    private static Run mapRun(DbRow row) {
+    private Run mapRun(DbRow row) {
         String error = row.nullableString("error_code");
+        String progress = row.nullableString("progress_json");
         return new Run(row.uuidBytes("run_id"), row.uuidBytes("case_id"), row.longValue("evidence_set_version"),
             Status.valueOf(row.string("status")), row.utcInstant("created_at"),
-            error == null ? null : ErrorCode.valueOf(error));
+            error == null ? null : ErrorCode.valueOf(error), progress == null ? null : decode(progress, Trace.class));
     }
 
-    private String encodeReport(Report report) {
+    private String encode(Object value) {
         try {
-            return mapper.writeValueAsString(report);
+            return mapper.writeValueAsString(value);
         } catch (JsonProcessingException error) {
-            throw new DatabaseAccessException("Could not encode investigation report", error);
+            throw new DatabaseAccessException("Could not encode investigation data", error);
         }
     }
 
-    private Report decodeReport(String json) {
+    private <T> T decode(String json, Class<T> type) {
         try {
-            return mapper.readValue(json, Report.class);
+            return mapper.readValue(json, type);
         } catch (JsonProcessingException error) {
-            throw new DatabaseAccessException("Could not read investigation report", error);
+            throw new DatabaseAccessException("Could not read investigation data", error);
         }
     }
 }

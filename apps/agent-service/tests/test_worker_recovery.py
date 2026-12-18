@@ -22,9 +22,13 @@ class JavaFixture:
         self.calls = []
         self.results = []
         self.renewals = []
+        self.progress = []
 
     async def handle(self, request):
         path = request.url.path
+        if path == f"{JOBS}/{self.job}/progress":
+            self.progress.append(json.loads(request.content))
+            return httpx.Response(204)
         self.calls.append(path)
         if path == f"{JOBS}/claim":
             self.version += 1
@@ -162,6 +166,23 @@ def test_reclaim_after_lost_failure_completion_preserves_original_error_code(tmp
     assert not list(tmp_path.rglob("*.json"))
 
 
+@pytest.mark.parametrize("status", [409, 503])
+def test_progress_is_optional_but_lease_loss_stops_execution(tmp_path, status):
+    java = JavaFixture()
+
+    async def handle(request):
+        if request.url.path.endswith("/progress"):
+            return httpx.Response(status)
+        return await java.handle(request)
+
+    assert asyncio.run(attempt(handle, tmp_path)) == (status == 503)
+    if status == 409:
+        assert not java.results
+        assert not any("/versions/" in path for path in java.calls)
+    else:
+        assert len(java.results[0]["report"]["trace"]["reads"]) == 2
+
+
 def test_reclaim_reuses_the_read_prefix_and_revalidates_citations(tmp_path):
     java = JavaFixture()
 
@@ -181,6 +202,10 @@ def test_reclaim_reuses_the_read_prefix_and_revalidates_citations(tmp_path):
     assert java.items[1]["evidenceId"] in java.calls[1]
     result, = java.results
     assert result["jobVersion"] == 3
+    assert [(entry["jobVersion"], len(entry["trace"]["reads"])) for entry in java.progress] == [
+        (2, 0), (2, 1), (3, 1), (3, 2),
+    ]
+    assert java.progress[-1] == {"jobVersion": 3, "runId": java.run, "trace": result["report"]["trace"]}
     comparison = result["report"]["claims"][-1]
     assert comparison["text"] == "订单与实收设备序列号不一致"
     assert [ref["evidenceId"] for ref in comparison["citations"]] == [x["evidenceId"] for x in java.items]

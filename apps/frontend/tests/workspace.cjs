@@ -44,6 +44,7 @@ async function test(browser) {
   let submission
   let reviewVersion = 1
   let creationKey
+  let polls = 0
   const manualId = items[1].id
   const nextId = items[2].id
   let supplement = false
@@ -96,6 +97,11 @@ async function test(browser) {
       return json({ id: manualId, caseId: items[0].id, createdAt, status: 'QUEUED', evidenceSetVersion: 2 })
     }
     if (name === manualId && url.pathname.includes('/investigation-runs/')) {
+      if (++polls <= 2) {
+        const reads = polls === 1 ? [] : [{ evidenceId: id, version: 2 }]
+        return json({ id: manualId, caseId: items[0].id, createdAt, status: 'RUNNING', evidenceSetVersion: 2,
+          progress: { planner: 'MODEL', caseVersion: 2, evidenceSetVersion: 2, evidenceCount: 2, reads } })
+      }
       return json({ id: manualId, caseId: items[0].id, createdAt, status: 'FAILED', errorCode: 'TOOL_ERROR', evidenceSetVersion: 2 })
     }
     const runId = url.pathname.split('/').at(-2)
@@ -269,7 +275,11 @@ async function test(browser) {
   await button('发起调查').click()
   await p.locator('.runs-panel li').getByText('等待运行', { exact: true }).waitFor()
   assert.match(creationKey, /^[a-f0-9-]{36}$/)
+  await p.getByText('模型规划 · 已读 0/2 份').waitFor()
+  await p.getByText('模型规划 · 已读 1/2 份').waitFor()
+  assert.equal(await p.getByText('未引用').count(), 0)
   await p.locator('.runs-panel li').getByText('调查失败', { exact: true }).waitFor({ timeout: 8000 })
+  assert.equal(await p.getByText(/调查进度/).count(), 0)
   invalid = true
   await p.locator('.runs-panel li button').last().click()
   await p.getByText(/不符合展示规范/).waitFor()

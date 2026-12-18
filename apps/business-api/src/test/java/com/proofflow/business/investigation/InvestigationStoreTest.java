@@ -131,6 +131,37 @@ class InvestigationStoreTest {
     }
 
     @Test
+    void progressIsMonotonicWithinOneLeaseAndClearedOnReclaimAndCompletion() {
+        evidence.publish(tenant, caseId, evidenceId, UUID.randomUUID(), "receipt", NOW);
+        var run = runs.start(tenant, caseId, UUID.randomUUID(), NOW).orElseThrow();
+        var service = new InvestigationJobService(database, jobs, runs);
+        var duration = Duration.ofMinutes(1);
+        var first = service.claim(tenant, NOW, duration).orElseThrow();
+        var job = first.jobId();
+        long version = first.jobVersion();
+        var empty = new InvestigationStore.Trace("MODEL", 1, 1, 1, List.of());
+        var read = new InvestigationStore.Trace("MODEL", 1, 1, 1, List.of(new Citation(evidenceId, 1)));
+        var invalid = new InvestigationStore.Trace("MODEL", 1, 1, 1, List.of(new Citation(evidenceId, 2)));
+        assertThat(service.progress("other", job, version, run.id(), empty, NOW)).isFalse();
+        assertThat(service.progress(tenant, job, version, UUID.randomUUID(), empty, NOW)).isFalse();
+        assertThatThrownBy(() -> service.progress(tenant, job, version, run.id(), invalid, NOW))
+            .isInstanceOf(IllegalArgumentException.class);
+        for (var progress : List.of(empty, read, read, empty)) {
+            assertThat(service.progress(tenant, job, version, run.id(), progress, NOW)).isTrue();
+        }
+        assertThat(runs.list(tenant, caseId, 1, 0).items().getFirst().progress()).isEqualTo(read);
+        var expiry = first.leaseUntil();
+        assertThat(service.progress(tenant, job, version, run.id(), read, expiry)).isFalse();
+        var next = service.claim(tenant, expiry, duration).orElseThrow();
+        assertThat(runs.find(tenant, caseId, run.id()).orElseThrow().progress()).isNull();
+        assertThat(service.progress(tenant, job, next.jobVersion(), run.id(), empty, expiry)).isTrue();
+        assertThat(service.progress(tenant, job, version, run.id(), read, expiry)).isFalse();
+        assertThat(runs.find(tenant, caseId, run.id()).orElseThrow().progress()).isEqualTo(empty);
+        assertThat(service.publish(tenant, job, next.jobVersion(), report(run.id(), 1), expiry)).isTrue();
+        assertThat(runs.find(tenant, caseId, run.id()).orElseThrow().progress()).isNull();
+    }
+
+    @Test
     void reclaimedInvestigationRejectsThePreviousWorkerAndPublishesOnlyOnce() {
         evidence.publish(tenant, caseId, evidenceId, UUID.randomUUID(), "SN123", NOW);
         var run = runs.start(tenant, caseId, UUID.randomUUID(), NOW).orElseThrow();

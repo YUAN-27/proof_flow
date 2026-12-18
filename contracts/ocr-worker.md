@@ -1,6 +1,6 @@
 # OCR、调查与复核
 
-启用 MySQL 工单、持久附件存储和 V001–V009 迁移。Java 使用
+启用 MySQL 工单、持久附件存储和 V001–V010 迁移。Java 使用
 `PROOFFLOW_WORKER_TENANT` 固定租户，OCR 与调查 Worker 均使用独立于员工的
 `PROOFFLOW_WORKER_TOKEN` 进行 Bearer 认证。未配置令牌时拒绝访问。
 这些配置针对一个租户，其他租户不会被该 Worker 领取。

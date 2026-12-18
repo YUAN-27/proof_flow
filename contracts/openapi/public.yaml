@@ -980,6 +980,13 @@ components:
         createdAt: {type: string, format: date-time}
         errorCode:
           $ref: '#/components/schemas/InvestigationRunErrorCode'
+        progress:
+          $ref: '#/components/schemas/InvestigationTrace'
+          description: Latest confirmed read prefix for the active lease, pinned to this run's evidenceSetVersion.
+      dependentSchemas:
+        progress:
+          properties:
+            status: {const: RUNNING}
       if:
         properties:
           status: {const: FAILED}
