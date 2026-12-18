@@ -1,11 +1,12 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import ReviewForm from '../review/ReviewForm.vue'
-import { RegistryPanel, validRuns } from '../ui/registry.js'
+import { RegistryPanel, validRunsFor } from '../ui/registry.js'
 import {
   createInvestigationRun, investigationErrorMessage, listInvestigationRuns,
   readInvestigationRun, runStatusLabels,
 } from './investigationApi.js'
+import { creationAttemptFailure, nextAttemptKey } from './idempotency.js'
 
 const props = defineProps({
   open: { type: Boolean, required: true },
@@ -35,9 +36,7 @@ const requests = new AbortController()
 onUnmounted(() => requests.abort())
 
 function checkRuns(items) {
-  if (!validRuns(items) || items.some(item => item.caseId !== props.caseId)) {
-    throw new Error('Invalid investigation run')
-  }
+  if (!validRunsFor(props.caseId, items)) throw new Error('Invalid investigation run')
 }
 
 async function loadPage(start = offset.value) {
@@ -80,8 +79,7 @@ async function startRun() {
   busy.value = true
   error.value = ''
   try {
-    // A lost response does not tell us whether the server queued the run.
-    retryKey.value ??= crypto.randomUUID()
+    retryKey.value = nextAttemptKey(retryKey.value)
     const run = await createInvestigationRun(props.credential, props.caseId, retryKey.value, requests.signal)
     if (requests.signal.aborted) return
     checkRuns([run])
@@ -95,8 +93,9 @@ async function startRun() {
     }
   } catch (cause) {
     if (requests.signal.aborted) return
-    if (cause.status >= 400 && cause.status < 500) retryKey.value = null
-    error.value = retryKey.value ? '未能确认创建结果。重试会沿用本次请求，避免重复创建。' : investigationErrorMessage(cause)
+    const failure = creationAttemptFailure(cause)
+    if (!failure.retainKey) retryKey.value = null
+    error.value = failure.message
     return
   } finally {
     busy.value = false

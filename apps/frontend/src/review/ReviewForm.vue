@@ -2,6 +2,10 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { investigationErrorMessage, readInvestigationReport } from '../runs/investigationApi.js'
 import { readInvestigationReview, submitInvestigationReview } from './reviewApi.js'
+import {
+  acceptsReviewResult, buildSubmission, canSubmitReview, matchesReport, maxNoteChars,
+  mismatchedReviewMessage, noteLength as countNote, reviewAttemptFailure,
+} from './reviewRules.js'
 
 import { RegistryPanel, validDecision } from '../ui/registry.js'
 
@@ -16,24 +20,20 @@ const report = ref(null)
 const review = ref(null)
 const decision = ref('')
 const note = ref('')
-const noteLength = computed(() => Array.from(note.value.trim()).length)
+const noteLength = computed(() => countNote(note.value))
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const busy = computed(() => loading.value || saving.value)
-const canSubmit = computed(() => review.value?.status === 'PENDING' && decision.value &&
-  !busy.value && !error.value && noteLength.value <= 2000)
+const canSubmit = computed(() => canSubmitReview({
+  review: review.value, decision: decision.value, note: note.value,
+  busy: busy.value, error: error.value,
+}))
 
 const requests = new AbortController()
 const { signal } = requests
 onUnmounted(() => requests.abort())
 onMounted(refresh)
-
-function matchesReport(document, record) {
-  return document.runId === props.runId && record.runId === props.runId &&
-    document.version === record.reportVersion &&
-    Number.isSafeInteger(document.version) && Number.isSafeInteger(record.version)
-}
 
 async function refresh() {
   if (busy.value) return
@@ -50,7 +50,7 @@ async function refresh() {
       report.value = review.value = null
       return
     }
-    if (!matchesReport(document, record)) {
+    if (!matchesReport(props.runId, document, record)) {
       error.value = '报告与复核版本不一致，请重新加载。'
       report.value = review.value = null
       return
@@ -72,27 +72,21 @@ async function refresh() {
 
 async function submit() {
   if (!canSubmit.value) return
-  const submission = {
-    reportVersion: report.value.version,
-    expectedVersion: review.value.version,
-    decision: decision.value,
-    ...(note.value.trim() && { note: note.value.trim() }),
-  }
+  const submission = buildSubmission(report.value, review.value, decision.value, note.value)
   saving.value = true
   try {
     const result = await submitInvestigationReview(props.credential, props.caseId, props.runId, submission, signal)
     if (signal.aborted) return
-    if (!validDecision({ report: report.value, review: result }) ||
-        !matchesReport(report.value, result) || result.status !== submission.decision) {
-      error.value = '复核结果与提交内容不符，请重新加载。'
+    if (!acceptsReviewResult(props.runId, report.value, submission, result)) {
+      error.value = mismatchedReviewMessage
       return
     }
     review.value = result
   } catch (cause) {
     if (signal.aborted) return
-    // Never resubmit a decision after a conflict or an uncertain write without a fresh read.
-    if ([401, 403, 404].includes(cause.status)) report.value = review.value = null
-    error.value = cause.status ? investigationErrorMessage(cause) : '未能确认复核结果，请重新加载后核对。'
+    const failure = reviewAttemptFailure(cause)
+    if (failure.clears) report.value = review.value = null
+    error.value = failure.message
   } finally {
     saving.value = false
   }
@@ -114,10 +108,10 @@ async function submit() {
         </label>
         <label class="note">
           复核意见（选填）
-          <textarea v-model="note" rows="3" :aria-invalid="noteLength > 2000" />
+          <textarea v-model="note" rows="3" :aria-invalid="noteLength > maxNoteChars" />
         </label>
         <div class="submit-row">
-          <span :class="{ 'failure': noteLength > 2000 }">{{ noteLength }} / 2000 字</span>
+          <span :class="{ 'failure': noteLength > maxNoteChars }">{{ noteLength }} / {{ maxNoteChars }} 字</span>
           <button class="primary" type="submit" :disabled="!canSubmit">
             {{ saving ? '提交中…' : '提交复核' }}
           </button>
