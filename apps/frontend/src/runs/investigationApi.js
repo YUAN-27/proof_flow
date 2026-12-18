@@ -8,7 +8,8 @@ import { requestCaseApi } from '../cases/caseApi.js'
 /** @typedef {{ text: string, citations: EvidenceCitation[] }} Claim */
 /** @typedef {{ id: string, description: string }} Gap */
 /** @typedef {{ type: 'request_evidence', gapId: string, description: string }} RequestEvidenceAction */
-/** @typedef {{ runId: string, version: number, claims: Claim[], gaps: Gap[], actions: RequestEvidenceAction[] }} InvestigationReport */
+/** @typedef {{ planner: 'RULES' | 'MODEL', caseVersion: number, evidenceSetVersion: number, evidenceCount: number, reads: EvidenceCitation[] }} InvestigationTrace */
+/** @typedef {{ runId: string, version: number, claims: Claim[], gaps: Gap[], actions: RequestEvidenceAction[], trace?: InvestigationTrace }} InvestigationReport */
 
 export const runStatusLabels = {
   QUEUED: '等待运行',

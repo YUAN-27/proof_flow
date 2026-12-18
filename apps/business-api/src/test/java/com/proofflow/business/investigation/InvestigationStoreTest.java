@@ -95,6 +95,30 @@ class InvestigationStoreTest {
     }
 
     @Test
+    void traceMustMatchThePinnedSnapshotAndCoverEveryCitation() {
+        evidence.publish(tenant, caseId, evidenceId, UUID.randomUUID(), "SN123", NOW);
+        var run = runs.start(tenant, caseId, UUID.randomUUID(), NOW).orElseThrow();
+        runs.markRunning(tenant, caseId, run.id());
+        var read = new Citation(evidenceId, 1);
+        var claims = List.of(new Claim("订单", List.of(read)));
+        var empty = new InvestigationStore.Trace("RULES", 1, 1, 1, List.of());
+        assertThatThrownBy(() -> new Report(run.id(), 1, claims, List.of(), List.of(), empty))
+            .isInstanceOf(IllegalArgumentException.class);
+        for (var trace : List.of(
+                new InvestigationStore.Trace("RULES", 1, 1, 1, List.of(new Citation(UUID.randomUUID(), 1))),
+                new InvestigationStore.Trace("RULES", 1, 2, 1, List.of(read)),
+                new InvestigationStore.Trace("RULES", 1, 1, 2, List.of(read)))) {
+            var invalid = new Report(run.id(), 1, List.of(), List.of(), List.of(), trace);
+            assertThatThrownBy(() -> runs.publish(tenant, caseId, invalid)).isInstanceOf(IllegalArgumentException.class);
+        }
+        var trace = new InvestigationStore.Trace("RULES", 1, 1, 1, List.of(read));
+        var report = new Report(run.id(), 1, claims, List.of(), List.of(), trace);
+        assertThat(runs.publish(tenant, caseId, report)).isTrue();
+        assertThat(runs.report(tenant, caseId, run.id())).contains(report);
+        assertThat(runs.report("other-tenant", caseId, run.id())).isEmpty();
+    }
+
+    @Test
     void rollsBackTheQueuedJobWhenWritingTheRunFails() {
         var invalidEvidence = mock(EvidenceVersionStore.class);
         when(invalidEvidence.currentSetVersion(tenant, caseId)).thenReturn(-1L);

@@ -170,9 +170,31 @@ class OcrPipelineTest {
         assertThat(run.get("evidenceSetVersion").asLong()).isEqualTo(2);
         String location = runs + "/" + run.get("id").asText();
         var report = send(request(location + "/report", STAFF), 200);
+        assertThat(report.at("/trace/planner").asText()).isEqualTo("RULES");
+        assertThat(report.at("/trace/reads").size()).isEqualTo(2);
         assertThat(report.get("claims").toString()).contains("ZX802", "ZX805", "序列号不一致");
+        decide(location, "CHANGES_REQUESTED");
+
+        upload(path, "补充签收记录序列号为 ZX805");
+        launch("PROOFFLOW_TEST_OCR_DIR", "proofflow_agent.ocr");
+        launch("PROOFFLOW_TEST_AGENT_DIR", "proofflow_agent.runtime.worker");
+        var updated = send(request(runs, STAFF), 200).get("items");
+        assertThat(updated.size()).isEqualTo(2);
+        assertThat(updated.get(0).get("evidenceSetVersion").asLong()).isEqualTo(3);
+        assertThat(updated.get(1).get("id")).isEqualTo(run.get("id"));
+        var next = send(request(runs + "/" + updated.get(0).get("id").asText() + "/report", STAFF), 200);
+        assertThat(next.at("/trace/evidenceSetVersion").asLong()).isEqualTo(3);
+        assertThat(next.at("/trace/reads").size()).isEqualTo(3);
+        decide(runs + "/" + updated.get(0).get("id").asText(), "APPROVED");
+        assertThat(send(request(location + "/review", STAFF), 200).get("status").asText())
+            .isEqualTo("CHANGES_REQUESTED");
+    }
+
+    private void decide(String location, String status) throws Exception {
+        var report = send(request(location + "/report", STAFF), 200);
         var pending = send(request(location + "/review", STAFF), 200);
-        var body = mapper.createObjectNode().put("decision", "APPROVED");
+        assertThat(pending.get("status").asText()).isEqualTo("PENDING");
+        var body = mapper.createObjectNode().put("decision", status);
         body.set("expectedVersion", pending.get("version"));
         body.set("reportVersion", report.get("version"));
         var decision = request(location + "/review", STAFF).header("Content-Type", "application/json")
@@ -181,7 +203,7 @@ class OcrPipelineTest {
         send(decision, 409);
         var saved = send(request(location + "/review", STAFF), 200);
         assertThat(saved.get("reviewedBy").asText()).isEqualTo("reviewer");
-        assertThat(saved.get("status").asText()).isEqualTo("APPROVED");
+        assertThat(saved.get("status").asText()).isEqualTo(status);
     }
 
     private void launch(String variable, String module) throws Exception {

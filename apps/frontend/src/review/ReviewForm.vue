@@ -118,6 +118,8 @@ async function submit() {
     <RegistryPanel kind="report" :data="{ report, review }" :loading="loading" :error="error"
       @inspect="emit('inspect', $event)" />
     <button v-if="error" type="button" :disabled="busy" @click="refresh">重新加载</button>
+    <slot v-if="!credential.demo && !busy && !error && review?.status === 'CHANGES_REQUESTED'"
+      name="supplement" :note="review.note" />
     <form v-if="!credential.demo && review?.status === 'PENDING'" @submit.prevent="submit">
       <fieldset :disabled="busy || !!error">
         <legend>复核决定</legend>

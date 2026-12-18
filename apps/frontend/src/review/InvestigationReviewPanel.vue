@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { reviewStatusLabels } from './reviewApi.js'
+import InvestigationTrace from './InvestigationTrace.vue'
 
 defineEmits(['inspect'])
 const props = defineProps({
@@ -33,6 +34,7 @@ const actionsByGap = computed(() => {
       <p v-if="!report.claims.length && !report.gaps.length && !report.actions.length">本次调查没有结论或补证建议。</p>
       <p v-if="review?.reviewedBy">{{ review.reviewedBy }} · <time :datetime="review.reviewedAt">{{ new Date(review.reviewedAt).toLocaleString('zh-CN') }}</time></p>
       <p v-if="review?.note">{{ review.note }}</p>
+      <InvestigationTrace v-if="report.trace" :report="report" @inspect="$emit('inspect', $event)" />
       <template v-if="report.claims.length">
         <h5>结论与引文</h5>
         <ul>

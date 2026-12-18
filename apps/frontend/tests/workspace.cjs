@@ -45,6 +45,10 @@ async function test(browser) {
   let reviewVersion = 1
   let creationKey
   const manualId = items[1].id
+  const nextId = items[2].id
+  let supplement = false
+  let newReport = false
+  let reviewedId
   let posts = 0
   let release
   const fontsReady = new Promise(resolve => { release = resolve })
@@ -77,6 +81,14 @@ async function test(browser) {
       })))
     }
     if (name === 'evidence-extractions') {
+      if (supplement && posts >= 4) {
+        const results = [{ evidenceId: id, state: 'SUCCEEDED' }, { evidenceId: '4', state: 'FAILED' }]
+        if (posts === 5) {
+          newReport = true
+          results.push({ evidenceId: '5', state: 'SUCCEEDED' })
+        }
+        return json(results)
+      }
       return json([{ evidenceId: id, state: ++extractionReads === 1 ? 'RUNNING' : 'SUCCEEDED' }])
     }
     if (name === 'investigation-runs' && req.method() === 'POST') {
@@ -86,12 +98,24 @@ async function test(browser) {
     if (name === manualId && url.pathname.includes('/investigation-runs/')) {
       return json({ id: manualId, caseId: items[0].id, createdAt, status: 'FAILED', errorCode: 'TOOL_ERROR', evidenceSetVersion: 2 })
     }
+    const runId = url.pathname.split('/').at(-2)
     if (name === 'review' && req.method() === 'PUT') {
+      reviewedId = runId
       submission = req.postDataJSON()
-      return json({ runId: id, reportVersion: 1, version: 2, status: submission.decision,
+      return json({ runId, reportVersion: 1, version: 2, status: submission.decision,
         reviewedBy: '林晓', reviewedAt: createdAt, note: submission.note })
     }
-    if (name === 'investigation-runs') return json({ items: [{ caseId: items[0].id, id, createdAt, status: 'SUCCEEDED', evidenceSetVersion: 2 }], hasMore: false })
+    if (name === 'investigation-runs') {
+      const original = { caseId: items[0].id, id, createdAt, status: 'SUCCEEDED', evidenceSetVersion: 2 }
+      const runs = [original]
+      if (newReport) runs.unshift({ ...original, id: nextId, evidenceSetVersion: 3 })
+      return json({ items: runs, hasMore: false })
+    }
+    if (name === 'report' && runId === nextId) return json({ ...report, runId, trace: {
+      planner: 'MODEL', caseVersion: 2, evidenceSetVersion: 3, evidenceCount: 3,
+      reads: [{ evidenceId: manualId, version: 1 }, { evidenceId: id, version: 2 }],
+    } })
+    if (name === 'review' && runId === nextId) return json({ runId, reportVersion: 1, version: 1, status: 'PENDING' })
     if (name === 'report') return json(invalid ? { ...report, claims: [{ ...report.claims[0], style: 'invalid' }] } : report)
     if (name === 'review') return json({ runId: id, reportVersion: 1, version: reviewVersion, status: 'PENDING' })
     return json(items.find(item => item.id === name) || {})
@@ -293,6 +317,36 @@ async function test(browser) {
   await button('创建工单').click()
   await p.locator('#new-case-title').fill('新售后事件')
   await p.keyboard.press('Escape')
+  invalid = false
+  supplement = true
+  reviewVersion = 1
+  await first.click()
+  await button('AI 分析').click()
+  await p.getByRole('radio', { name: '需补充' }).check()
+  await p.getByLabel('复核意见（选填）').fill('请补充签收凭证')
+  await button('提交复核').click()
+  await button('去补充证据').click()
+  assert.equal(reviewedId, id)
+  await p.getByText('复核意见：请补充签收凭证').waitFor()
+  await picker.setInputFiles({ name: '签收.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') })
+  await button('上传附件').click()
+  await p.getByText(/补充附件均未识别成功/).waitFor()
+  assert.equal(await button('打开最新调查').count(), 0)
+  await picker.setInputFiles({ name: '签收原件.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') })
+  await button('上传附件').click()
+  await p.getByText(/1 份可读，其余附件未纳入调查。最新证据集 v3/).waitFor()
+  await button('打开最新调查').click()
+  await p.locator('summary').filter({ hasText: '调查过程' }).click()
+  const steps = p.getByRole('list', { name: '调查步骤' })
+  await steps.getByText('用于结论 1、2').waitFor()
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), p.viewportSize().width)
+  await steps.getByRole('button').last().click()
+  await button('刷新附件').waitFor()
+  await button('AI 分析').click()
+  await p.getByRole('radio', { name: '通过' }).check()
+  await button('提交复核').click()
+  await p.getByText('已通过', { exact: true }).waitFor()
+  assert.equal(reviewedId, nextId)
   assert.deepEqual(errors, [])
   console.log('interactions passed')
 }

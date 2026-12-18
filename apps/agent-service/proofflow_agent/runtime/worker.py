@@ -13,12 +13,13 @@ from pydantic import AwareDatetime, ValidationError
 from proofflow_agent.adapters.deepseek import DeepSeekMessages
 from proofflow_agent.checkpoint.decisions import RecordedModel
 from proofflow_agent.adapters.java_http import JavaHttpTools, LeaseLost, retryable_request
-from proofflow_agent.checkpoint.store import CheckpointConflict, JsonCheckpointStore, MemoryCheckpointStore
+from proofflow_agent.checkpoint.store import CheckpointConflict, History, JsonCheckpointStore, MemoryCheckpointStore
 from proofflow_agent.context.builder import ContextBudget, ContextBuilder
 from proofflow_agent.planner.model import ModelPolicy, ModelProvider
 from proofflow_agent.planner.evidence import EvidencePlanner
 from proofflow_agent.runtime.investigation import InvestigationRuntime, RunResult
 from proofflow_agent.schemas.report import AgentModel, EvidenceSetVersion, PositiveVersion, RunErrorCode
+from proofflow_agent.tools.models import GetCaseOutput, ListEvidenceOutput, ReadEvidenceOutput
 from proofflow_agent.tools.registry import ToolRegistry
 from proofflow_agent.verifier.citations import ExactVersionVerifier
 
@@ -34,6 +35,26 @@ class Lease(AgentModel):
     case_id: UUID
     run_id: UUID
     evidence_set_version: EvidenceSetVersion
+
+
+def _trace(history: History, *, model_enabled: bool) -> dict[str, object]:
+    """Project only completed reads, including replayed steps. Never publish raw tool payloads."""
+    results = [entry.step.result for entry in history if entry.step is not None]
+    if (len(results) < 2 or not isinstance(results[0], GetCaseOutput)
+            or not isinstance(results[1], ListEvidenceOutput)):
+        raise CheckpointConflict("Missing case or evidence listing")
+    reads = []
+    for result in results[2:]:
+        if not isinstance(result, ReadEvidenceOutput):
+            raise CheckpointConflict("Unexpected investigation tool")
+        reads.append({"evidenceId": result.evidence.evidence_id, "version": result.evidence.version})
+    return {
+        "planner": "MODEL" if model_enabled else "RULES",
+        "caseVersion": results[0].case.version,
+        "evidenceSetVersion": results[1].evidence_set_version,
+        "evidenceCount": len(results[1].items),
+        "reads": reads,
+    }
 
 
 async def _run_with_heartbeat(
@@ -102,7 +123,9 @@ async def work_once(
         result = await _run_with_heartbeat(runtime, client, auth, lease, heartbeat_interval)
         checkpoint = result.checkpoint
         if checkpoint.report is not None:
-            payload["report"] = checkpoint.report.model_dump(mode="json", by_alias=True)
+            report = checkpoint.report.model_dump(mode="json", by_alias=True)
+            report["trace"] = _trace(store.history(checkpoint.run_id), model_enabled=model is not None)
+            payload["report"] = report
         else:
             payload["errorCode"] = checkpoint.error_code or RunErrorCode.INTERNAL_ERROR
     except LeaseLost:
