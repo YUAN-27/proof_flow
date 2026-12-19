@@ -173,6 +173,11 @@ class OcrPipelineTest {
         assertThat(report.at("/trace/planner").asText()).isEqualTo("RULES");
         assertThat(report.at("/trace/reads").size()).isEqualTo(2);
         assertThat(report.get("claims").toString()).contains("ZX802", "ZX805", "序列号不一致");
+        var citation = report.at("/claims/0/citations/0");
+        String sourcePath = location + "/report/citations/" + citation.get("evidenceId").asText()
+            + "/versions/" + citation.get("version").asLong() + "?reportVersion=" + report.get("version").asLong();
+        var original = send(request(sourcePath, STAFF), 200);
+        assertThat(original.get("text").asText().replace(" ", "")).contains("ZX802");
         decide(location, "CHANGES_REQUESTED");
 
         upload(path, "补充签收记录序列号为 ZX805");
@@ -186,6 +191,7 @@ class OcrPipelineTest {
         assertThat(next.at("/trace/evidenceSetVersion").asLong()).isEqualTo(3);
         assertThat(next.at("/trace/reads").size()).isEqualTo(3);
         decide(runs + "/" + updated.get(0).get("id").asText(), "APPROVED");
+        assertThat(send(request(sourcePath, STAFF), 200)).isEqualTo(original);
         assertThat(send(request(location + "/review", STAFF), 200).get("status").asText())
             .isEqualTo("CHANGES_REQUESTED");
     }

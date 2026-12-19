@@ -2,6 +2,7 @@ import { h } from 'vue'
 import InvestigationRunsPanel from '../runs/InvestigationRunsPanel.vue'
 import InvestigationReviewPanel from '../review/InvestigationReviewPanel.vue'
 import InvestigationTrace from '../review/InvestigationTrace.vue'
+import CitationText from '../review/CitationText.vue'
 import { runStatusLabels, runErrorLabels } from '../runs/investigationApi.js'
 import { reviewStatusLabels } from '../review/reviewApi.js'
 
@@ -20,6 +21,14 @@ function record(fields) {
 }
 
 const citation = record({ evidenceId: uuid, version })
+const source = record({
+  caseId: uuid, runId: uuid, reportVersion: version, evidenceId: uuid, version,
+  filename: text, extractedAt: date, text: value => text(value) && !!value.trim(),
+})
+export function matchesCitation(value, caseId, report, ref) {
+  return source(value) && value.caseId === caseId && value.runId === report.runId &&
+    value.reportVersion === report.version && value.evidenceId === ref.evidenceId && value.version === ref.version
+}
 const count = n => Number.isSafeInteger(n) && n >= 0
 const trace = record({
   planner: value => ['RULES', 'MODEL'].includes(value),
@@ -67,6 +76,10 @@ function validReport(value) {
 export const validDecision = record({ report: validReport, review })
 
 const registry = new Map([
+  ['citation', {
+    component: CitationText, typography: 'reading',
+    validate: record({ source, claim: text }),
+  }],
   ['progress', {
     component: InvestigationTrace, typography: 'workspace-type',
     validate: record({ progress: validTrace }),
@@ -87,7 +100,7 @@ const registry = new Map([
 export const RegistryPanel = {
   name: 'RegistryPanel',
   inheritAttrs: false,
-  emits: ['select', 'inspect'],
+  emits: ['select', 'inspect', 'cite'],
   props: { selectedId: String, kind: String, data: Object, loading: Boolean, error: String },
   setup(props, { emit }) {
     return () => {
@@ -97,7 +110,7 @@ export const RegistryPanel = {
       }
       const actions = props.kind === 'runs'
         ? { selectedId: props.selectedId, onSelect: id => emit('select', id) }
-        : { onInspect: id => emit('inspect', id) }
+        : { onInspect: id => emit('inspect', id), onCite: selection => emit('cite', selection) }
       return h(entry.component, {
         ...props.data, ...actions, class: entry.typography, loading: props.loading, error: props.error,
       })
