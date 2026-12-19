@@ -6,6 +6,23 @@
 
 在 `apps/agent-service/` 执行 `uv run --locked pytest tests/test_casegym_fixtures.py` 验证全部夹具、版本读取和补证幂等行为。
 
+## 批量评测
+
+在仓库根目录运行以下命令。默认按文件名顺序执行 cases 下的全部 JSON 样例，使用离线规则和引文核验器，不调用模型。
+
+```powershell
+uv run --project apps/agent-service --locked python -m examples.casegym.benchmark --strict
+```
+
+可用 `--cases` 指定其他样例目录，或用 `--context-tokens` 和 `--reserve-tokens` 调整输入预算。
+输出 JSON 的 `results` 逐例记录漏掉的结论、缺口、命中的禁用结论、读取顺序、工具调用次数和耗时。
+`summary` 按所有已评分报告中的条目总数计算命中率，分母为零时返回 null。
+未生成报告的案例计入 `unscored` 并判为未通过。耗时只包含调查和评分，不包含加载样例。
+
+通过要求是调查成功、预期结论和缺口全部命中、未出现禁用结论，且每条引文均指向已读版本。
+这些指标不衡量所有额外结论的真实性。默认输出评测结果后退出，`--strict` 在有未通过案例时返回 1。
+空目录、样例无效、案例 ID 重复或预算不合法返回 2。
+
 ## 从证据生成报告
 
 在仓库根目录运行以下命令，默认调查序列号照片模糊的工单。可用 `--case` 换成其他案例。
