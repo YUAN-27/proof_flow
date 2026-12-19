@@ -27,16 +27,26 @@ _DEVICE = re.compile(
     r"(?:客服复核)?(?:实收|(?:实际)?收到的|收货)?(?:设备|机器|机身)"
     r"(?:,?(?:标签|铭牌)(?:上)?)?(?:,|的)?(?:清晰|显示)?" + _SERIAL + r"(?:为|是|:)?\s*" + _IDENTIFIER
 )
-_SIGNED = re.compile(
-    r"(?:承运商记录|物流显示|物流记录)?补发件\s*" + _IDENTIFIER + r"\s*已(?:由收件人)?签收"
-)
-_ACCEPTED = re.compile(
-    r"(?:客户|用户)确认(?:收到|已收到)?补发件\s*" + _IDENTIFIER + r"\s*,?型号正确(?:且|,|并且)试用正常"
-)
+_PARCEL = r"补发(?:件|单号)(?:\s*[为是:])?\s*" + _IDENTIFIER + r"(?:\s*,)?\s*"
+_CONFIRMATION = r"(?:客户|用户)确认(?:已?收到)?" + _PARCEL
+_RULES = {
+    "order": _ORDER,
+    "device": _DEVICE,
+    "signed": re.compile(r"(?:(?:承运商|物流)(?:记录显示|显示|记录):?)?" + _PARCEL + r"已(?:由收件人)?签收"),
+    "accepted": re.compile(_CONFIRMATION + r"型号正确(?:且|,|并且)\s*试用正常"),
+    "rejected": re.compile(_CONFIRMATION + r"(?:型号不符|型号错误|(?:型号正确(?:但|,)\s*)?试用异常)"),
+}
 
-_REJECTED = re.compile(
-    r"(?:客户|用户)确认(?:收到|已收到)?补发件\s*" + _IDENTIFIER + r"\s*,?(?:型号不符|型号错误|试用异常)"
-)
+
+def statement_fact(sentence: str) -> tuple[str, str] | None:
+    """Match one affirmative statement, keeping its subject and outcome together."""
+    text = normalize("NFKC", sentence).strip().removesuffix(".")
+    for kind, pattern in _RULES.items():
+        if match := pattern.fullmatch(text):
+            if match[1].upper() in {"UNKNOWN", "NULL", "NONE", "TBD", "NA"}:
+                return None
+            return kind, match[1]
+    return None
 
 
 type Sources = dict[str, list[EvidenceReference]]
@@ -154,7 +164,7 @@ def build_report(
     signed: Sources = {}
     accepted: Sources = {}
     rejected: Sources = {}
-    rules = ((_ORDER, orders), (_DEVICE, devices), (_SIGNED, signed), (_ACCEPTED, accepted), (_REJECTED, rejected))
+    by_kind = {"order": orders, "device": devices, "signed": signed, "accepted": accepted, "rejected": rejected}
     # The case title and description can select a question, never answer it.
     topic = f"{case.title} {case.description or ''}"
     check_serial = bool(re.search(_SERIAL, topic))
@@ -167,18 +177,13 @@ def build_report(
         check_serial |= bool(re.search(_SERIAL, text))
         check_replacement |= "补发" in text
         for sentence in re.split(r"[。;!\r\n]+", text):
-            sentence = sentence.strip().removesuffix(".")
-            for pattern, sources in rules:
-                if match := pattern.fullmatch(sentence):
-                    if match[1].upper() in {"UNKNOWN", "NULL", "NONE", "TBD", "NA"}:
-                        continue
-                    refs = sources.setdefault(match[1], [])
-                    if citation not in refs:
-                        refs.append(citation)
-                    break
+            if fact := statement_fact(sentence):
+                kind, number = fact
+                refs = by_kind[kind].setdefault(number, [])
+                if citation not in refs:
+                    refs.append(citation)
 
     # Model evidence can supplement but never erase a rule-detected conflict.
-    by_kind = {"order": orders, "device": devices, "signed": signed, "accepted": accepted, "rejected": rejected}
     for item in observations:
         citation = references[item.read_index]
         refs = by_kind[item.kind].setdefault(item.value, [])

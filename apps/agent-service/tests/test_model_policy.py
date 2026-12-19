@@ -98,6 +98,11 @@ def test_unsupported_observations_fail_closed(source, value, text):
     ("signed", "补发件 RP123 已签收，另附 RP999 资料"),
     ("accepted", "补发件 RP999 型号正确且试用正常"),
     ("signed", "补发件 RP999 是否已签收"),
+    ("signed", "补发件 RP999 运输中，原订单已签收"),
+    ("accepted", "请客户确认补发件 RP999，型号正确且试用正常"),
+    ("accepted", "客户确认补发件 RP999，型号正确但未试用正常"),
+    ("accepted", "客户确认补发件 RP999 型号正确，另一台设备试用正常"),
+    ("rejected", "客户确认补发件 RP999 正常，原订单型号错误"),
 ])
 def test_parcel_status_requires_the_same_parcel_and_correct_actor(kind, text):
     script = Script(READ, READ, ("submit_findings", {"facts": [
@@ -105,6 +110,24 @@ def test_parcel_status_requires_the_same_parcel_and_correct_actor(kind, text):
     ]}))
     result = investigate(script, device=text)
     assert result.error_code == RunErrorCode.VERIFICATION_FAILED and result.report is None
+
+
+@pytest.mark.parametrize("kind, text, expected", [
+    ("signed", "物流记录显示补发单号：RP999 已签收", "补发件 RP999 已签收"),
+    ("accepted", "用户确认已收到补发件 RP999，型号正确并且试用正常", "客户确认补发件型号正确且试用正常"),
+    ("rejected", "客户确认补发件 RP999，型号正确但试用异常", "补发件 RP999 的客户反馈验收异常"),
+])
+def test_parcel_status_is_grounded_in_the_selected_sentence(kind, text, expected):
+    script = Script(READ, READ, ("submit_findings", {"facts": [
+        {"source": 1, "kind": kind, "value": "RP999"},
+    ]}))
+    report = investigate(script, device=text).report
+    assert report is not None
+    if kind == "rejected":
+        assert expected in [gap.description for gap in report.gaps]
+    else:
+        claim = next(item for item in report.claims if item.text == expected)
+        assert [(ref.evidence_id, ref.version) for ref in claim.citations] == [("photo-2", 2)]
 
 
 def test_abstention_and_budget_exhaustion_do_not_publish_partial_claims():
