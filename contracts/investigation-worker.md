@@ -37,6 +37,10 @@ Worker 配置 `PROOFFLOW_BUSINESS_URL` 为 Java 服务根地址，在 `apps/agen
 
 - report 使用 InvestigationReport 的 camelCase JSON，包含 runId、version、claims、gaps 和 actions。
   每条 claim 都要引用当前快照内的 evidenceId 和 version。补证建议仅供人工审核。
+  新 Worker 在核验通过后从 checkpoint 提取可选的 trace，记录规划模式、工单版本、
+  证据集版本、清单总数和按执行顺序排列的证据引用。恢复任务沿用已保存的读取结果。
+  不传工具原文、提示词或模型回复。Java 在写入报告前核对快照、读取范围和引文覆盖。
+  旧报告可以没有 trace。部署时先更新工作台和 Java，再更新 Worker。
 - errorCode 取 TOOL_ERROR、VERIFICATION_FAILED 或 INTERNAL_ERROR。
 
 204 表示任务与调查状态已在同一事务提交，400 表示内容不合法，409 表示租约失效或已完成。

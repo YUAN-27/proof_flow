@@ -109,6 +109,11 @@ public final class MySqlInvestigationStore implements InvestigationStore {
             var snapshot = evidence.listAt(tenantId, caseId, run.orElseThrow().evidenceSetVersion()).stream()
                 .map(reference -> new Citation(reference.evidenceId(), reference.version()))
                 .collect(Collectors.toUnmodifiableSet());
+            var trace = report.trace();
+            if (trace != null && (trace.evidenceSetVersion() != run.orElseThrow().evidenceSetVersion()
+                    || trace.evidenceCount() != snapshot.size() || !snapshot.containsAll(trace.reads()))) {
+                throw new IllegalArgumentException("Investigation trace does not match the pinned snapshot");
+            }
             if (report.claims().stream().flatMap(claim -> claim.citations().stream())
                 .anyMatch(citation -> !snapshot.contains(citation))) {
                 throw new IllegalArgumentException("Report citation is outside the run's evidence snapshot");

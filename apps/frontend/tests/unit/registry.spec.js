@@ -63,7 +63,25 @@ describe('Registry 动态组件安全边界', () => {
     expect(validRunsFor(caseId, [makeRun({ caseId: otherEvidenceId })])).toBe(false)
   })
 
+  const trace = {
+    planner: 'RULES', caseVersion: 1, evidenceSetVersion: 4, evidenceCount: 3,
+    reads: [{ evidenceId: otherEvidenceId, version: 1 }, { evidenceId, version: 2 }],
+  }
+  it('按读取顺序展示实际使用的证据，并标记未读与未引用', async () => {
+    const html = await renderReport(makeReport({ trace }), makeReview())
+    expect(html.indexOf(otherEvidenceId)).toBeLessThan(html.indexOf(evidenceId))
+    expect(html).toContain('用于结论 1')
+    expect(html).toContain('未引用')
+    expect(html).toContain('还有 1 份未读取')
+    expect(await renderReport(makeReport(), makeReview())).not.toContain('调查步骤')
+  })
+
   it.each([
+    ['附带原始工具数据', makeReport({ trace: { ...trace, result: '原文' } })],
+    ['未知规划器', makeReport({ trace: { ...trace, planner: 'custom' } })],
+    ['超出清单数量', makeReport({ trace: { ...trace, evidenceCount: 1 } })],
+    ['读取重复', makeReport({ trace: { ...trace, reads: [...trace.reads, trace.reads[1]] } })],
+    ['引用未读版本', makeReport({ trace: { ...trace, reads: [{ evidenceId, version: 1 }] } })],
     ['结论缺少引文', makeReport({ claims: [{ text: '结论', citations: [] }] })],
     ['重复引用同一证据版本', makeReport({
       claims: [{ text: '结论', citations: [{ evidenceId, version: 2 }, { evidenceId, version: 2 }] }],

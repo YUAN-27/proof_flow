@@ -105,6 +105,10 @@ def test_llm_recovery_replays_logged_choices_without_rebilling_or_leaking_java_h
     assert asyncio.run(launch(java.handle))
     assert len(requests) == 3
     assert java.results[0]["report"] == java.results[1]["report"]
+    assert java.results[0]["report"]["trace"] == {
+        "planner": "MODEL", "caseVersion": 1, "evidenceSetVersion": 2, "evidenceCount": 2,
+        "reads": [{"evidenceId": item["evidenceId"], "version": 1} for item in reversed(java.items)],
+    }
     assert java.results[-1]["jobVersion"] == 4
     assert not list(tmp_path.rglob("*.json"))
 

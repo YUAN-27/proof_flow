@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onUnmounted, ref } from 'vue'
 import CaseEvidencePanel from './CaseEvidencePanel.vue'
+import SupplementProgress from './SupplementProgress.vue'
 import CaseAuditTimeline from './CaseAuditTimeline.vue'
 import CommandPalette from '../ui/CommandPalette.vue'
 import Icon from '../ui/Icon.vue'
@@ -111,6 +112,17 @@ function create() {
 }
 const analysis = ref(null)
 const extractions = ref([])
+const supplement = ref(null)
+function beginSupplement(source) {
+  if (supplement.value?.runId !== source.runId) supplement.value = { ...source, ids: [] }
+  showView('evidence')
+  nextTick(() => document.getElementById('case-evidence-file')?.focus())
+}
+function openInvestigation() {
+  showView('ai')
+  analysis.value?.showLatest()
+  supplement.value = null
+}
 async function inspect(id) {
   showView('evidence')
   await nextTick()
@@ -140,6 +152,7 @@ const commands = computed(() => [
 ])
 
 function resetSelection() {
+  supplement.value = null
   selected.value = null
   requiresRefresh.value = false
   notice.value = null
@@ -156,6 +169,7 @@ function displayCase(record) {
   if (selected.value?.id !== record.id) {
     view.value = 'evidence'
     extractions.value = []
+    supplement.value = null
   }
   selected.value = record
   requiresRefresh.value = false
@@ -295,11 +309,15 @@ function advanceCase() {
             <small v-if="item.icon === 'ai'" aria-hidden="true">{{ analysis?.summary }}</small>
           </button>
         </div>
+        <SupplementProgress v-if="supplement && view === 'evidence'" :source="supplement"
+          :extractions="extractions" :latest="analysis?.latest" :busy="analysis?.busy || evidence?.isUploading"
+          @open="openInvestigation" @dismiss="supplement = null" />
         <CaseEvidencePanel v-show="view === 'evidence'" ref="evidence" @extractions="extractions = $event" :disabled="pending" :key="selected.id"
+          @uploaded="supplement?.ids.push($event)"
           :case-id="selected.id" :credential="credential" />
         <CaseAuditTimeline v-show="view === 'activity'" :case-id="selected.id" :credential="credential"
           :states="states" :version="selected.version" />
-        <AnalysisPanel ref="analysis" :open="view === 'ai'" :extractions="extractions" @inspect="inspect"
+        <AnalysisPanel ref="analysis" :open="view === 'ai'" :extractions="extractions" @inspect="inspect" @supplement="beginSupplement"
           v-show="view === 'ai'" :key="selected.id + '-analysis'" :case-id="selected.id" :credential="credential" />
       </section>
     </div>

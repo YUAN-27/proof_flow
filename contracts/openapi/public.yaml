@@ -1048,6 +1048,22 @@ components:
           type: string
           minLength: 1
           description: Evidence request proposed for staff review
+    InvestigationTrace:
+      type: object
+      additionalProperties: false
+      description: Completed investigation reads in execution order, including replayed results. All citations must occur in reads.
+      required: [planner, caseVersion, evidenceSetVersion, evidenceCount, reads]
+      properties:
+        planner: {type: string, enum: [RULES, MODEL]}
+        caseVersion: {type: integer, format: int64, minimum: 1}
+        evidenceSetVersion: {type: integer, format: int64, minimum: 0}
+        evidenceCount: {type: integer, minimum: 0}
+        reads:
+          type: array
+          uniqueItems: true
+          maxItems: 6
+          items:
+            $ref: '#/components/schemas/EvidenceCitation'
     InvestigationReport:
       type: object
       additionalProperties: false
@@ -1059,6 +1075,8 @@ components:
           format: int64
           minimum: 1
           description: Revision of the report within the run
+        trace:
+          $ref: '#/components/schemas/InvestigationTrace'
         claims:
           type: array
           items:

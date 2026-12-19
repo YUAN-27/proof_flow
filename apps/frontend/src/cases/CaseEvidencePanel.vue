@@ -39,7 +39,7 @@ const errorCount = computed(() => queue.value.filter(row => row.error).length)
 const hasError = computed(() => errorCount.value > 0)
 const hasPending = computed(() => queue.value.length > 0)
 const ready = computed(() => queue.value.filter(row => !row.error && row.progress === null))
-const emit = defineEmits(['extractions'])
+const emit = defineEmits(['extractions', 'uploaded'])
 const previews = new Map()
 const states = ref(new Map())
 const statusError = ref(false)
@@ -191,6 +191,7 @@ async function upload(rows = ready.value) {
       send: (row, onProgress) => uploadEvidence(props.credential, props.caseId, row.file, signal, onProgress),
       onUploaded: (created, row) => {
         entries.value = [...entries.value, created]
+        emit('uploaded', created.id)
         remove(row)
       },
     })

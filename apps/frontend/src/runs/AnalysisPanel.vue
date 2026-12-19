@@ -15,7 +15,7 @@ const props = defineProps({
   credential: { type: [String, Object], required: true },
 })
 
-const emit = defineEmits(['inspect'])
+const emit = defineEmits(['inspect', 'supplement'])
 const extracting = computed(() => props.extractions.some(item => ['QUEUED', 'RUNNING'].includes(item.state)))
 const unreadable = computed(() => props.extractions.filter(item => item.state === 'FAILED').length)
 const readyCount = computed(() => props.extractions.filter(item => item.state === 'SUCCEEDED').length)
@@ -118,7 +118,8 @@ watch([readyCount, extracting], ([count, active], [previous, wasActive]) => {
 watch([busy, refreshDue], ([loading, due]) => {
   if (loading || !due) return
   refreshDue.value = false
-  if (!latest.value || latest.value.evidenceSetVersion < readyCount.value) loadPage()
+  // Snapshot versions are server-assigned, not the number of successful OCR jobs.
+  loadPage()
 })
 watch(open, visible => {
   if (visible) visited.value = true
@@ -156,7 +157,12 @@ const summary = computed(() => {
   if (latest.value) return runStatusLabels[latest.value.status]
   return busy.value ? '更新中' : '暂无调查'
 })
-defineExpose({ summary })
+async function showLatest() {
+  if (busy.value) return
+  if (offset.value || error.value) await loadPage(0)
+  if (!error.value && latest.value) selectedId.value = latest.value.id
+}
+defineExpose({ summary, latest, busy, showLatest })
 </script>
 
 <template>
@@ -185,20 +191,32 @@ defineExpose({ summary })
       <button type="button" :disabled="busy || !hasMore || offset + pageSize > 1_000_000"
         @click="loadPage(offset + pageSize)">下一页</button>
     </div>
-    <p v-if="selected && readyCount > selected.evidenceSetVersion" class="muted" role="status">
-      当前调查未包含最新附件，请查看第一页最新调查。
+    <p v-if="selected && latest && latest.evidenceSetVersion > selected.evidenceSetVersion" class="muted" role="status">
+      当前调查未包含最新附件。
     </p>
     <p v-if="selected && latest && selected.id !== latest.id" class="muted">
       正在查看历史调查，复核仅针对所选报告。
+      <button type="button" :disabled="busy" @click="showLatest">查看最新调查</button>
     </p>
     <ReviewForm v-if="visited && selected?.status === 'SUCCEEDED'" :key="selected.id"
       :draft="drafts.get(selected.id)" @draft="saveDraft"
-      :case-id="caseId" :run-id="selected.id" :credential="credential" @inspect="emit('inspect', $event)" />
+      :case-id="caseId" :run-id="selected.id" :credential="credential" @inspect="emit('inspect', $event)">
+      <template #supplement="{ note }">
+        <div class="follow-up row">
+          <span>补充附件后，系统会根据新增的可读证据重新调查。原复核记录将保留。</span>
+          <button type="button" :disabled="busy || !!error || !latest"
+            @click="emit('supplement', { note, runId: selected.id, snapshot: latest.evidenceSetVersion })">
+            去补充证据
+          </button>
+        </div>
+      </template>
+    </ReviewForm>
     <p v-else-if="['QUEUED', 'RUNNING'].includes(selected?.status) && !error" class="muted" role="status">正在等待调查结果，状态将自动更新。</p>
   </section>
 </template>
 
 <style scoped>
+.follow-up { padding: 12px; background: var(--tint); font: var(--type-list); }
 .row, .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 section > .row, .pages { justify-content: space-between; }
 p, .pages { margin-top: 8px; font: var(--type-list); }

@@ -54,8 +54,26 @@ public interface InvestigationStore {
         }
     }
 
+    record Trace(String planner, long caseVersion, long evidenceSetVersion, int evidenceCount,
+                 List<Citation> reads) {
+        public Trace {
+            reads = List.copyOf(reads);
+            if (!("RULES".equals(planner) || "MODEL".equals(planner)) || caseVersion < 1
+                || evidenceSetVersion < 0 || evidenceCount < reads.size() || reads.size() > 6
+                || reads.stream().map(Citation::evidenceId).distinct().count() != reads.size()) {
+                throw new IllegalArgumentException("Invalid investigation trace");
+            }
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     record Report(UUID runId, long version, List<Claim> claims, List<Gap> gaps,
-                  List<RequestEvidenceAction> actions) {
+                  List<RequestEvidenceAction> actions, Trace trace) {
+        public Report(UUID runId, long version, List<Claim> claims, List<Gap> gaps,
+                      List<RequestEvidenceAction> actions) {
+            this(runId, version, claims, gaps, actions, null);
+        }
+
         public Report {
             Objects.requireNonNull(runId, "runId");
             if (version < 1) {
@@ -64,6 +82,9 @@ public interface InvestigationStore {
             claims = List.copyOf(claims);
             gaps = List.copyOf(gaps);
             actions = List.copyOf(actions);
+            if (trace != null && claims.stream().anyMatch(claim -> !trace.reads().containsAll(claim.citations()))) {
+                throw new IllegalArgumentException("Report cites unread evidence");
+            }
             var gapIds = new HashSet<String>();
             for (Gap gap : gaps) {
                 if (gap.id().isBlank() || gap.description().isBlank() || !gapIds.add(gap.id())) {
