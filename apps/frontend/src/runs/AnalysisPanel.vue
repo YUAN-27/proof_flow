@@ -28,6 +28,12 @@ onMounted(() => loadPage())
 const offset = ref(0)
 const hasMore = ref(false)
 const selectedId = ref(null)
+// CaseWorkspace remounts this panel when leaving the case.
+const drafts = ref(new Map())
+function saveDraft(id, draft) {
+  if (draft) drafts.value.set(id, draft)
+  else drafts.value.delete(id)
+}
 const selected = computed(() => runs.value?.find(run => run.id === selectedId.value))
 const busy = ref(false)
 const error = ref('')
@@ -65,6 +71,7 @@ async function loadPage(start = offset.value) {
       if ([401, 403, 404].includes(cause.status)) runs.value = null
       error.value = investigationErrorMessage(cause)
     }
+    if ([401, 403, 404].includes(cause.status)) drafts.value.clear()
   } finally {
     busy.value = false
   }
@@ -185,6 +192,7 @@ defineExpose({ summary })
       正在查看历史调查，复核仅针对所选报告。
     </p>
     <ReviewForm v-if="visited && selected?.status === 'SUCCEEDED'" :key="selected.id"
+      :draft="drafts.get(selected.id)" @draft="saveDraft"
       :case-id="caseId" :run-id="selected.id" :credential="credential" @inspect="emit('inspect', $event)" />
     <p v-else-if="['QUEUED', 'RUNNING'].includes(selected?.status) && !error" class="muted" role="status">正在等待调查结果，状态将自动更新。</p>
   </section>

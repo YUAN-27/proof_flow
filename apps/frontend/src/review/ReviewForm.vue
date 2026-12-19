@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { investigationErrorMessage, readInvestigationReport } from '../runs/investigationApi.js'
 import { readInvestigationReview, submitInvestigationReview } from './reviewApi.js'
 import {
@@ -12,14 +12,22 @@ import { RegistryPanel, validDecision } from '../ui/registry.js'
 const props = defineProps({
   caseId: { type: String, required: true },
   runId: { type: String, required: true },
+  draft: { type: Object, default: null },
   credential: { type: [String, Object], required: true },
 })
 
-const emit = defineEmits(['inspect'])
+const emit = defineEmits(['inspect', 'draft'])
 const report = ref(null)
 const review = ref(null)
 const decision = ref('')
 const note = ref('')
+watch([decision, note], ([choice, text]) => {
+  if (review.value?.status !== 'PENDING') return
+  emit('draft', props.runId, choice || text ? {
+    reportVersion: report.value.version, reviewVersion: review.value.version,
+    decision: choice, note: text,
+  } : null)
+})
 const noteLength = computed(() => countNote(note.value))
 const loading = ref(false)
 const saving = ref(false)
@@ -55,7 +63,13 @@ async function refresh() {
       report.value = review.value = null
       return
     }
-    if (report.value?.version !== document.version || review.value?.version !== record.version) {
+    const draft = props.draft
+    if (record.status === 'PENDING' && draft?.reportVersion === document.version &&
+        draft.reviewVersion === record.version) {
+      decision.value = draft.decision
+      note.value = draft.note
+    } else {
+      emit('draft', props.runId, null)
       decision.value = ''
       note.value = ''
     }
@@ -63,6 +77,7 @@ async function refresh() {
     review.value = record
   } catch (cause) {
     if (signal.aborted) return
+    if ([401, 403, 404].includes(cause.status)) emit('draft', props.runId, null)
     report.value = review.value = null
     error.value = investigationErrorMessage(cause)
   } finally {
@@ -82,10 +97,14 @@ async function submit() {
       return
     }
     review.value = result
+    emit('draft', props.runId, null)
   } catch (cause) {
     if (signal.aborted) return
     const failure = reviewAttemptFailure(cause)
-    if (failure.clears) report.value = review.value = null
+    if (failure.clears) {
+      emit('draft', props.runId, null)
+      report.value = review.value = null
+    }
     error.value = failure.message
   } finally {
     saving.value = false

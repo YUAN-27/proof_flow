@@ -42,6 +42,7 @@ async function test(browser) {
   let invalid = false
   let extractionReads = 0
   let submission
+  let reviewVersion = 1
   let creationKey
   const manualId = items[1].id
   let posts = 0
@@ -92,7 +93,7 @@ async function test(browser) {
     }
     if (name === 'investigation-runs') return json({ items: [{ caseId: items[0].id, id, createdAt, status: 'SUCCEEDED', evidenceSetVersion: 2 }], hasMore: false })
     if (name === 'report') return json(invalid ? { ...report, claims: [{ ...report.claims[0], style: 'invalid' }] } : report)
-    if (name === 'review') return json({ runId: id, reportVersion: 1, version: 1, status: 'PENDING' })
+    if (name === 'review') return json({ runId: id, reportVersion: 1, version: reviewVersion, status: 'PENDING' })
     return json(items.find(item => item.id === name) || {})
   })
   const button = name => p.getByRole('button', { name, exact: true })
@@ -248,6 +249,23 @@ async function test(browser) {
   invalid = true
   await p.locator('.runs-panel li button').last().click()
   await p.getByText(/不符合展示规范/).waitFor()
+  invalid = false
+  await button('重新加载').click()
+  const opinion = p.getByLabel('复核意见（选填）')
+  const changes = p.getByRole('radio', { name: '需补充' })
+  const runs = p.locator('.runs-panel li button')
+  assert.equal(await opinion.inputValue(), '')
+  await opinion.fill('请补充开箱视频')
+  await changes.check()
+  await runs.first().click()
+  await runs.last().click()
+  assert.equal(await opinion.inputValue(), '请补充开箱视频')
+  assert(await changes.isChecked())
+  await runs.first().click()
+  reviewVersion++
+  await runs.last().click()
+  assert.equal(await opinion.inputValue(), '')
+  assert(await button('提交复核').isDisabled())
   await button('证据').click()
   const picker = p.locator('#case-evidence-file')
   await picker.setInputFiles([{ name: '记录.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') },
