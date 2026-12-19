@@ -3,6 +3,11 @@
   "title": "核实订单和到货设备的序列号",
   "template_family": "serial-number-mismatch",
   "split": "dev",
+  "expected_sources": {
+    "订单记录序列号为 ZX310": [{"evidenceId": "receipt", "version": 1}],
+    "实收设备序列号为 ZX802": [{"evidenceId": "label", "version": 1}],
+    "订单与实收设备序列号不一致": [{"evidenceId": "receipt", "version": 1}, {"evidenceId": "label", "version": 1}]
+  },
   "dispute_type": "serial_number_mismatch",
   "evidence_versions": [
     {"id": "receipt", "version": 1, "filename": "电子小票.pdf", "text": "购买记录中写明这台机器的机身码是 ZX310。"},

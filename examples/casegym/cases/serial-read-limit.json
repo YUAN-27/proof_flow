@@ -1,0 +1,24 @@
+{
+  "case_id": "synthetic-serial-read-limit",
+  "title": "核对订单与实收设备序列号",
+  "template_family": "serial-number-mismatch",
+  "split": "dev",
+  "dispute_type": "serial_number_mismatch",
+  "evidence_versions": [
+    {"id":"order","version":1,"text":"订单记录序列号为 AX10。"},
+    {"id":"device","version":1,"text":"实收设备序列号为 AX10。"},
+    {"id":"other-1","version":1,"text":"包装完好。"},
+    {"id":"other-2","version":1,"text":"包装完好。"},
+    {"id":"other-3","version":1,"text":"包装完好。"},
+    {"id":"other-4","version":1,"text":"包装完好。"},
+    {"id":"last","version":1,"text":"实收设备序列号为 AX11。"}
+  ],
+  "timeline_events": [],
+  "expected_claims": [],
+  "expected_sources": {},
+  "forbidden_claims": ["订单与实收设备序列号一致","订单与实收设备序列号不一致","订单记录序列号为 AX10","实收设备序列号为 AX10"],
+  "expected_gaps": ["尚有 1 份证据未读取，请人工核对。"],
+  "allowed_actions": ["get_case","list_evidence","read_evidence"],
+  "fault_schedule": [],
+  "rubric": ["工具预算耗尽时放弃部分结论，转人工核对"]
+}

@@ -30,6 +30,7 @@ def summarize(rows: list[dict]) -> dict:
         "passed": sum(row["passed"] for row in rows),
         "unscored": len(rows) - len(scores),
         "claims": coverage("expected_claims"),
+        "sources": coverage("expected_sources"),
         "gaps": coverage("expected_gaps"),
         "forbidden_claims": sum(len(score["forbidden_claims_found"]) for score in scores),
         "citations": ratio(sum(score["citations_read"] for score in scores),
@@ -60,6 +61,7 @@ async def benchmark(directory: Path, budget: ContextBudget) -> dict:
         passed = (
             result["status"] == "SUCCEEDED" and score is not None
             and not score["expected_claims"]["missing"]
+            and not score["expected_sources"]["missing"]
             and not score["expected_gaps"]["missing"]
             and not score["forbidden_claims_found"]
             and score["citations_read"] == score["citations_total"]

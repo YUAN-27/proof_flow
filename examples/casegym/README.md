@@ -20,6 +20,11 @@ uv run --project apps/agent-service --locked python -m examples.casegym.benchmar
 未生成报告的案例计入 `unscored` 并判为未通过。耗时只包含调查和评分，不包含加载样例。
 
 通过要求是调查成功、预期结论和缺口全部命中、未出现禁用结论，且每条引文均指向已读版本。
+样例可用 `expected_sources` 为预期结论指定证据 ID 和版本。带标注的结论还要满足来源集合完全一致，
+顺序不限。多引、少引、引用其他已读附件或漏掉结论都会记入 `expected_sources.missing`。
+`summary.sources` 按标注结论计数，`summary.citations` 按实际引文计数。来源标注仅用于离线评分。
+参见 [铭牌版本修订](cases/serial-revised-label.json)、[订单冲突](cases/serial-conflicting-orders.json)
+和 [工具预算耗尽](cases/serial-read-limit.json)。最后一例有 7 份附件，超过 6 次读取上限，应交人工核对。
 这些指标不衡量所有额外结论的真实性。默认输出评测结果后退出，`--strict` 在有未通过案例时返回 1。
 空目录、样例无效、案例 ID 重复或预算不合法返回 2。
 

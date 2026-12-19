@@ -17,6 +17,7 @@ class Coverage:
 @dataclass(frozen=True, slots=True)
 class Score:
     expected_claims: Coverage
+    expected_sources: Coverage
     forbidden_claims_found: tuple[str, ...]
     expected_gaps: Coverage
     citations_read: int
@@ -45,8 +46,15 @@ def score_report(
     gaps = {_key(gap.description) for gap in report.gaps}
     citations = tuple(reference for claim in report.claims for reference in claim.citations)
     grounded = sum(reference in read_versions for reference in citations)
+    # An unrelated document can be in the read set. Check each annotated claim independently.
+    supported = set()
+    for text, required in case.expected_sources.items():
+        matches = [claim for claim in report.claims if _key(claim.text) == _key(text)]
+        if matches and all(set(claim.citations) == set(required) for claim in matches):
+            supported.add(_key(text))
     return Score(
         expected_claims=_coverage(case.expected_claims, claims),
+        expected_sources=_coverage(tuple(case.expected_sources), supported),
         forbidden_claims_found=_coverage(case.forbidden_claims, claims).matched,
         expected_gaps=_coverage(case.expected_gaps, gaps),
         citations_read=grounded,
