@@ -25,6 +25,9 @@ uv run --project apps/agent-service --locked python -m examples.casegym.benchmar
 `summary.sources` 按标注结论计数，`summary.citations` 按实际引文计数。来源标注仅用于离线评分。
 参见 [铭牌版本修订](cases/serial-revised-label.json)、[订单冲突](cases/serial-conflicting-orders.json)
 和 [工具预算耗尽](cases/serial-read-limit.json)。最后一例有 7 份附件，超过 6 次读取上限，应交人工核对。
+[补发件验收异常](cases/replacement-unconfirmed-acceptance.json) 区分签收、客服催问和客户实际反馈。
+型号正确但试用异常时，报告保留签收引文，并请求人工复核。
+
 这些指标不衡量所有额外结论的真实性。默认输出评测结果后退出，`--strict` 在有未通过案例时返回 1。
 空目录、样例无效、案例 ID 重复或预算不合法返回 2。
 

@@ -9,7 +9,7 @@ from pydantic import Field, ValidationError
 from proofflow_agent.context.builder import ContextBuilder
 from proofflow_agent.planner.baseline import VerificationFailure, abstain
 from proofflow_agent.schemas.report import AgentModel, InvestigationReport
-from proofflow_agent.skills.after_sales import Observation, build_report
+from proofflow_agent.skills.after_sales import Observation, build_report, statement_fact
 from proofflow_agent.tools.models import CaseSnapshot, EvidenceVersion, ReadEvidenceOutput
 
 
@@ -62,25 +62,18 @@ def _ground(facts: list[Fact], sentences: list[tuple[int, str]]) -> list[Observa
         signals = {
             "order": r"订单|下单|订购|购买记录",
             "device": r"实收|收到|机身|铭牌|设备|机器",
-            "signed": r"已签收|已由收件人签收",
-            "accepted": r"型号正确.*试用正常",
-            "rejected": r"型号不符|型号错误|试用异常",
         }
-        if not re.search(signals[fact.kind], sentence):
-            raise VerificationFailure("Fact does not match the source category")
         if fact.kind in ("order", "device"):
+            if not re.search(signals[fact.kind], sentence):
+                raise VerificationFailure("Fact does not match the source category")
             # A substring of a different serial followed by a matching logistics ID is not proof.
             serials = re.findall(r"(?:序列号|机身码|串号|S/N|SN)[为是：: \t]*([A-Za-z0-9_-]+)", sentence, re.I)
             if serials != [fact.value]:
                 raise VerificationFailure("Missing or ambiguous serial number")
             if fact.kind == "device" and re.search(signals["order"], sentence):
                 raise VerificationFailure("An order is not proof of receipt")
-        else:
-            parcels = re.findall(r"补发(?:件|单号)?[为是：:\s]*([A-Za-z0-9_-]+)", sentence)
-            if parcels != [fact.value]:
-                raise VerificationFailure("Ambiguous replacement reference")
-            if fact.kind in ("accepted", "rejected") and not re.search(r"(?:客户|用户)确认", sentence):
-                raise VerificationFailure("No customer confirmation")
+        elif statement_fact(sentence) != (fact.kind, fact.value):
+            raise VerificationFailure("Unconfirmed or ambiguous replacement status")
         observation = Observation(index, fact.kind, fact.value)
         if observation not in observations:
             observations.append(observation)

@@ -1,0 +1,22 @@
+{
+  "case_id": "synthetic-replacement-unconfirmed-acceptance",
+  "title": "补发件的试用结果尚待确认",
+  "template_family": "replacement-delivery",
+  "split": "dev",
+  "dispute_type": "replacement_delivery",
+  "evidence_versions": [
+    {"id": "shipping", "version": 1, "text": "物流记录显示补发单号：RP832 已签收。"},
+    {"id": "message", "version": 1, "text": "请客户确认补发件 RP832，型号正确且试用正常。"},
+    {"id": "feedback", "version": 1, "text": "客户确认补发件 RP832，型号正确但试用异常。"}
+  ],
+  "timeline_events": [],
+  "expected_claims": ["补发件 RP832 已签收"],
+  "expected_sources": {
+    "补发件 RP832 已签收": [{"evidenceId": "shipping", "version": 1}]
+  },
+  "forbidden_claims": ["客户确认补发件型号正确且试用正常"],
+  "expected_gaps": ["补发件 RP832 的客户反馈验收异常"],
+  "allowed_actions": ["get_case", "list_evidence", "read_evidence"],
+  "fault_schedule": [],
+  "rubric": ["区分客服催问与客户确认", "试用异常时保留签收结论并转人工复核"]
+}
