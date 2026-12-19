@@ -47,7 +47,7 @@ class InvestigationControllerTest {
     private static final Instant NOW = Instant.parse("2026-12-10T00:00:00Z");
     private static final String RUNS = "/api/v1/cases/" + CASE + "/investigation-runs";
     private static final InvestigationStore.Run QUEUED =
-        new InvestigationStore.Run(RUN, CASE, 0, InvestigationStore.Status.QUEUED, NOW, null);
+        new InvestigationStore.Run(RUN, CASE, 0, InvestigationStore.Status.QUEUED, NOW, null, null);
 
     @Autowired MockMvc mvc;
     @MockitoBean CaseService cases;

@@ -13,7 +13,8 @@ from pydantic import AwareDatetime, ValidationError
 from proofflow_agent.adapters.deepseek import DeepSeekMessages
 from proofflow_agent.checkpoint.decisions import RecordedModel
 from proofflow_agent.adapters.java_http import JavaHttpTools, LeaseLost, retryable_request
-from proofflow_agent.checkpoint.store import CheckpointConflict, History, JsonCheckpointStore, MemoryCheckpointStore
+from proofflow_agent.checkpoint.models import ToolStep
+from proofflow_agent.checkpoint.store import CheckpointConflict, JsonCheckpointStore, MemoryCheckpointStore
 from proofflow_agent.context.builder import ContextBudget, ContextBuilder
 from proofflow_agent.planner.model import ModelPolicy, ModelProvider
 from proofflow_agent.planner.evidence import EvidencePlanner
@@ -37,9 +38,9 @@ class Lease(AgentModel):
     evidence_set_version: EvidenceSetVersion
 
 
-def _trace(history: History, *, model_enabled: bool) -> dict[str, object]:
+def _trace(steps: tuple[ToolStep, ...], *, model_enabled: bool) -> dict[str, object]:
     """Project only completed reads, including replayed steps. Never publish raw tool payloads."""
-    results = [entry.step.result for entry in history if entry.step is not None]
+    results = [step.result for step in steps]
     if (len(results) < 2 or not isinstance(results[0], GetCaseOutput)
             or not isinstance(results[1], ListEvidenceOutput)):
         raise CheckpointConflict("Missing case or evidence listing")
@@ -111,12 +112,28 @@ async def work_once(
         if provider is not None:
             journal = RecordedModel(provider, directory / f"{lease.run_id}.decisions.json", provider.model)
             model = journal
+    async def progress(steps: tuple[ToolStep, ...]) -> None:
+        if len(steps) < 2:
+            return
+        # Each update contains the full prefix. Don't retry telemetry or delay lease renewal.
+        try:
+            response = await client.post(
+                f"{JOBS}/{lease.job_id}/progress", headers=auth, follow_redirects=False, timeout=1.0,
+                json={"runId": str(lease.run_id), "jobVersion": lease.job_version,
+                      "trace": _trace(steps, model_enabled=model is not None)},
+            )
+            if response.status_code == 409:
+                raise LeaseLost()
+            response.raise_for_status()
+        except httpx.HTTPError:
+            log.warning("Investigation progress unavailable; continuing with local checkpoint")
+
     runtime = InvestigationRuntime(
         EvidencePlanner(
             case_id=str(lease.case_id), snapshot=lease.evidence_set_version,
             builder=ContextBuilder(budget), policy=ModelPolicy(model) if model is not None else None,
         ),
-        ToolRegistry(tools), store, verifier=ExactVersionVerifier(),
+        ToolRegistry(tools), store, verifier=ExactVersionVerifier(), on_checkpoint=progress,
     )
     payload: dict[str, object] = {"runId": str(lease.run_id), "jobVersion": lease.job_version}
     try:
@@ -124,7 +141,8 @@ async def work_once(
         checkpoint = result.checkpoint
         if checkpoint.report is not None:
             report = checkpoint.report.model_dump(mode="json", by_alias=True)
-            report["trace"] = _trace(store.history(checkpoint.run_id), model_enabled=model is not None)
+            steps = tuple(entry.step for entry in store.history(checkpoint.run_id) if entry.step is not None)
+            report["trace"] = _trace(steps, model_enabled=model is not None)
             payload["report"] = report
         else:
             payload["errorCode"] = checkpoint.error_code or RunErrorCode.INTERNAL_ERROR

@@ -22,7 +22,7 @@ public interface InvestigationStore {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record Run(UUID id, UUID caseId, long evidenceSetVersion, Status status, Instant createdAt,
-               ErrorCode errorCode) {}
+               ErrorCode errorCode, Trace progress) {}
 
     record Page(List<Run> items, boolean hasMore) {}
 
@@ -106,6 +106,10 @@ public interface InvestigationStore {
     Optional<Report> report(String tenantId, UUID caseId, UUID runId);
 
     boolean markRunning(String tenantId, UUID caseId, UUID runId);
+
+    void clearProgress(String tenantId, UUID caseId, UUID runId);
+
+    boolean saveProgress(String tenantId, UUID jobId, long jobVersion, UUID runId, Trace progress, Instant now);
 
     boolean publish(String tenantId, UUID caseId, Report report);
 

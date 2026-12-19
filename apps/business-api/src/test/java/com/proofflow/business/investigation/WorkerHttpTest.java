@@ -27,6 +27,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -96,6 +97,15 @@ class WorkerHttpTest {
             .header("Authorization", "Bearer " + TOKEN).header("X-Job-Id", lease.jobId().toString())
             .header("X-Job-Version", String.valueOf(lease.jobVersion())).build();
         assertThat(client.send(read, handler).statusCode()).isEqualTo(200);
+        var trace = new InvestigationStore.Trace("RULES", 1, 0, 0, List.of());
+        var progress = new InvestigationWorkerController.Progress(lease.jobVersion(), run.id(), trace);
+        var update = HttpRequest.newBuilder(URI.create(url() + "/internal/v1/investigation-jobs/"
+            + lease.jobId() + "/progress")).header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(progress)));
+        assertThat(client.send(update.build(), handler).statusCode()).isEqualTo(401);
+        update.header("Authorization", "Bearer " + TOKEN);
+        assertThat(client.send(update.build(), handler).statusCode()).isEqualTo(204);
+        assertThat(runs.find(TENANT, id, run.id()).orElseThrow().progress()).isEqualTo(trace);
         var failure = new InvestigationWorkerController.Completion(lease.jobVersion(), run.id(), null,
             InvestigationStore.ErrorCode.TOOL_ERROR);
         var complete = HttpRequest.newBuilder(URI.create(url() + "/internal/v1/investigation-jobs/"
@@ -104,6 +114,8 @@ class WorkerHttpTest {
             .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(failure))).build();
         assertThat(client.send(complete, handler).statusCode()).isEqualTo(204);
         assertThat(client.send(complete, handler).statusCode()).isEqualTo(409);
+        assertThat(client.send(update.build(), handler).statusCode()).isEqualTo(409);
+        assertThat(runs.find(TENANT, id, run.id()).orElseThrow().progress()).isNull();
         assertThat(client.send(renew.build(), handler).statusCode()).isEqualTo(409);
         assertThat(client.send(read, handler).statusCode()).isEqualTo(409);
         assertThat(runs.find(TENANT, id, run.id()).orElseThrow().status()).isEqualTo(InvestigationStore.Status.FAILED);

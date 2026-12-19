@@ -145,7 +145,7 @@ watch([open, latest, selected, busy, error], ([visible, newest, run, pending, me
     } catch (cause) {
       if (!poll.signal.aborted) error.value = investigationErrorMessage(cause)
     }
-  }, 5000)
+  }, visible ? 2000 : 5000)
   onCleanup(() => {
     clearTimeout(timer)
     poll.abort()
@@ -211,6 +211,8 @@ defineExpose({ summary, latest, busy, showLatest })
         </div>
       </template>
     </ReviewForm>
+    <RegistryPanel v-else-if="selected?.progress && !error" :key="selected.id" kind="progress"
+      :data="{ progress: selected.progress }" @inspect="emit('inspect', $event)" />
     <p v-else-if="['QUEUED', 'RUNNING'].includes(selected?.status) && !error" class="muted" role="status">正在等待调查结果，状态将自动更新。</p>
   </section>
 </template>

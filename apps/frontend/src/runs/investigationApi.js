@@ -2,7 +2,7 @@ import { requestCaseApi } from '../cases/caseApi.js'
 
 /** @typedef {'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'} RunStatus */
 /** @typedef {'TOOL_ERROR' | 'VERIFICATION_FAILED' | 'INTERNAL_ERROR'} RunErrorCode */
-/** @typedef {{ id: string, caseId: string, status: RunStatus, evidenceSetVersion: number, createdAt: string, errorCode?: RunErrorCode }} InvestigationRun */
+/** @typedef {{ id: string, caseId: string, status: RunStatus, evidenceSetVersion: number, createdAt: string, errorCode?: RunErrorCode, progress?: InvestigationTrace }} InvestigationRun */
 /** @typedef {{ items: InvestigationRun[], hasMore: boolean }} InvestigationRunPage */
 /** @typedef {{ evidenceId: string, version: number }} EvidenceCitation */
 /** @typedef {{ text: string, citations: EvidenceCitation[] }} Claim */

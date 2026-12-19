@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if (-not $IsWindows) { throw 'Local OCR requires Windows.' }
-if (-not (Test-Path "$ApiRoot/infra/mysql/migrations/V009__investigation_reviews.sql")) {
+if (-not (Test-Path "$ApiRoot/infra/mysql/migrations/V010__investigation_progress.sql")) {
     throw 'Select the integrated checkouts first (see docs/local-stack.md).'
 }
 $dir = [IO.Path]::GetFullPath("$PSScriptRoot/../data/local")

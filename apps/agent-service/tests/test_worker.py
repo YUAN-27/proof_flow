@@ -16,6 +16,8 @@ def test_worker_never_publishes_mismatched_inputs_or_retries_an_ambiguous_comple
 
     def handle(request: httpx.Request):
         assert request.headers["Authorization"] == f"Bearer {token}"
+        if request.url.path == f"{JOBS}/{job}/progress":
+            return httpx.Response(204)
         if request.url.path == f"{JOBS}/claim":
             return httpx.Response(200, json={
                 "jobId": job, "jobVersion": 2, "leaseUntil": "2030-01-01T00:00:00Z",
