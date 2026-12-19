@@ -3,9 +3,11 @@ package com.proofflow.business.investigation;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.proofflow.business.cases.CaseService;
 import com.proofflow.business.db.DatabaseAccessException;
+import com.proofflow.business.evidence.EvidenceVersionStore;
 import com.proofflow.business.identity.ActorContext;
 import com.proofflow.business.review.ReviewStore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -35,11 +37,14 @@ public final class InvestigationController {
     private final CaseService cases;
     private final InvestigationStore runs;
     private final ReviewStore reviews;
+    private final EvidenceVersionStore evidence;
 
-    public InvestigationController(CaseService cases, InvestigationStore runs, ReviewStore reviews) {
+    public InvestigationController(CaseService cases, InvestigationStore runs, ReviewStore reviews,
+                                   EvidenceVersionStore evidence) {
         this.cases = cases;
         this.runs = runs;
         this.reviews = reviews;
+        this.evidence = evidence;
     }
 
     @GetMapping
@@ -74,6 +79,30 @@ public final class InvestigationController {
         requireRun(actor, caseId, runId);
         return runs.report(actor.tenantId(), caseId, runId)
             .orElseThrow(() -> new HttpFailure(HttpStatus.CONFLICT, "REPORT_NOT_READY"));
+    }
+
+    record CitationText(UUID caseId, UUID runId, long reportVersion, UUID evidenceId, long version,
+                        String filename, Instant extractedAt, String text) {}
+
+    @GetMapping("/{runId}/report/citations/{evidenceId}/versions/{version}")
+    ResponseEntity<CitationText> citation(@RequestAttribute(ActorContext.REQUEST_ATTRIBUTE) ActorContext actor,
+            @PathVariable UUID caseId, @PathVariable UUID runId, @PathVariable UUID evidenceId,
+            @PathVariable long version, @RequestParam(defaultValue = "0") long reportVersion) {
+        if (reportVersion < 1 || version < 1) throw new IllegalArgumentException("Invalid version");
+        var report = report(actor, caseId, runId);
+        if (report.version() != reportVersion) {
+            throw new HttpFailure(HttpStatus.CONFLICT, "VERSION_CONFLICT");
+        }
+        // Publication already validated the frozen snapshot. A read alone is not a citation.
+        var reference = new InvestigationStore.Citation(evidenceId, version);
+        if (report.claims().stream().noneMatch(claim -> claim.citations().contains(reference))) {
+            throw new HttpFailure(HttpStatus.NOT_FOUND, "CITATION_NOT_FOUND");
+        }
+        var source = evidence.find(actor.tenantId(), caseId, evidenceId, version)
+            .orElseThrow(() -> new HttpFailure(HttpStatus.NOT_FOUND, "CITATION_NOT_FOUND"));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new CitationText(
+            caseId, runId, reportVersion, evidenceId, version, source.reference().filename(),
+            source.extractedAt(), source.text()));
     }
 
     @GetMapping("/{runId}/review")

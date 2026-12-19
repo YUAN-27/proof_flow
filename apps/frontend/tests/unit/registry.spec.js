@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
-import { RegistryPanel, validDecision, validRuns, validRunsFor } from '../../src/ui/registry.js'
+import { RegistryPanel, matchesCitation, validDecision, validRuns, validRunsFor } from '../../src/ui/registry.js'
 import {
   caseId, evidenceId, makeReport, makeReview, makeRun, otherEvidenceId,
 } from './fixtures.js'
@@ -17,6 +17,21 @@ const renderReport = (report, review) => render('report', { report, review })
 const reportIsValid = report => validDecision({ report, review: makeReview() })
 
 describe('Registry 动态组件安全边界', () => {
+  it('只接受当前工单、调查、报告和引文的精确版本，识别结果只按文本渲染', async () => {
+    const report = makeReport()
+    const ref = report.claims[0].citations[0]
+    const source = { caseId, runId: report.runId, reportVersion: 1, ...ref, filename: '订单.pdf',
+      extractedAt: '2026-12-15T00:00:00Z', text: '<script>test()</script>' }
+    expect(matchesCitation(source, caseId, report, ref)).toBe(true)
+    for (const change of [{ caseId: otherEvidenceId }, { runId: otherEvidenceId }, { reportVersion: 2 },
+      { evidenceId: otherEvidenceId }, { version: 1 }, { text: ' ' }, { html: 'invalid' }]) {
+      expect(matchesCitation({ ...source, ...change }, caseId, report, ref)).toBe(false)
+    }
+    const html = await render('citation', { source, claim: '核对序列号' })
+    expect(html).toContain('&lt;script&gt;test()&lt;/script&gt;')
+    expect(html).not.toContain('<script>')
+  })
+
   it('接受合法运行数据并渲染白名单组件与本地排版', async () => {
     expect(validRuns([makeRun(), makeRun({ status: 'FAILED', errorCode: 'TOOL_ERROR' })])).toBe(true)
     const html = await renderRuns([makeRun()])

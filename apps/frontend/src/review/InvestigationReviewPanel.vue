@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { reviewStatusLabels } from './reviewApi.js'
 import InvestigationTrace from './InvestigationTrace.vue'
 
-defineEmits(['inspect'])
+defineEmits(['inspect', 'cite'])
 const props = defineProps({
   report: { type: Object, default: null },
   review: { type: Object, default: null },
@@ -44,6 +44,8 @@ const actionsByGap = computed(() => {
               <li v-for="citation in claim.citations" :key="citation.evidenceId + ':' + citation.version">
                 <button type="button" class="ghost" :title="citation.evidenceId"
                   @click="$emit('inspect', citation.evidenceId)">核对原件 · 证据 <code>{{ citation.evidenceId.slice(0, 8) }}</code> · 版本 {{ citation.version }}</button>
+                <button type="button" class="ghost" aria-haspopup="dialog"
+                  @click="$emit('cite', { citation, claim: claim.text })">查看识别文本</button>
               </li>
             </ul>
           </li>
@@ -74,6 +76,7 @@ p + p { margin-top: 12px; }
 .review-panel > ul > li + li { margin-top: 10px; }
 .citations { color: var(--text-accent); font: var(--type-caption); margin: 4px 0 0; padding: 0; list-style: none; }
 .citations button { font: inherit; padding: 2px 4px; }
+.citations li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .citations li + li { margin-top: 2px; }
 .citations code { color: inherit; background: transparent; padding: 0; font: var(--type-code); }
 </style>

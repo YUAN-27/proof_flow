@@ -73,3 +73,9 @@ export function readInvestigationRun(credential, caseId, runId, signal) {
 export function readInvestigationReport(credential, caseId, runId, signal) {
   return requestCaseApi(investigationRunPath(caseId, runId) + '/report', credential, { signal })
 }
+
+export function readCitationText(credential, caseId, report, citation, signal) {
+  const path = investigationRunPath(caseId, report.runId) + '/report/citations/' +
+    encodeURIComponent(citation.evidenceId) + '/versions/' + citation.version
+  return requestCaseApi(path + '?reportVersion=' + report.version, credential, { signal })
+}
