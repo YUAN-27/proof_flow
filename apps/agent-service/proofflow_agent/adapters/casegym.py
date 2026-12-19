@@ -6,9 +6,9 @@ from typing import Literal, Self
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from jsonschema import Draft202012Validator
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
-from proofflow_agent.schemas.report import AgentModel, NonBlankText, PositiveVersion
+from proofflow_agent.schemas.report import AgentModel, EvidenceReference, NonBlankText, PositiveVersion
 from proofflow_agent.tools.models import (
     CaseSnapshot,
     CaseStatus,
@@ -42,6 +42,7 @@ class CaseGymCase(AgentModel):
     evidence_versions: tuple[FixtureEvidence, ...]
     timeline_events: tuple[dict[str, object], ...]
     expected_claims: tuple[NonBlankText, ...]
+    expected_sources: dict[str, tuple[EvidenceReference, ...]] = Field(default_factory=dict)
     forbidden_claims: tuple[NonBlankText, ...]
     expected_gaps: tuple[NonBlankText, ...]
     allowed_actions: tuple[ToolName, ...]
@@ -53,6 +54,14 @@ class CaseGymCase(AgentModel):
         versions = {(item.id, item.version) for item in self.evidence_versions}
         if len(versions) != len(self.evidence_versions):
             raise ValueError("duplicate evidence ID and version")
+        latest = {}
+        for item in self.evidence_versions:
+            latest[item.id] = max(latest.get(item.id, 0), item.version)
+        for claim, sources in self.expected_sources.items():
+            if claim not in self.expected_claims or not sources or len(set(sources)) != len(sources):
+                raise ValueError("expected sources require a known claim and distinct references")
+            if any(latest.get(ref.evidence_id) != ref.version for ref in sources):
+                raise ValueError("expected source outside the selected snapshot")
         return self
 
 

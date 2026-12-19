@@ -3,6 +3,10 @@
   "title": "实收设备序列号与订单不一致",
   "template_family": "serial-number-mismatch",
   "split": "dev",
+  "expected_sources": {
+    "订单记录序列号为 SN123": [{"evidenceId": "order-2", "version": 1}],
+    "实收设备序列号为 SN987": [{"evidenceId": "photo-2", "version": 2}]
+  },
   "dispute_type": "serial_number_mismatch",
   "evidence_versions": [
     {"id": "order-2", "version": 1, "text": "订单记录序列号为 SN123。"},

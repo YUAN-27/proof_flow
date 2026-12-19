@@ -3,6 +3,9 @@
   "title": "补发件验收有争议",
   "template_family": "replacement-delivery",
   "split": "dev",
+  "expected_sources": {
+    "补发件 RP456 已签收": [{"evidenceId": "tracking", "version": 1}]
+  },
   "dispute_type": "replacement_delivery",
   "evidence_versions": [
     {

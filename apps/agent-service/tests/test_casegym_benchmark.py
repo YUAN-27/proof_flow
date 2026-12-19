@@ -20,8 +20,9 @@ def test_builtin_cases_pass_with_weighted_coverage():
     output = json.loads(result.stdout)
     summary = output["summary"]
     assert summary["passed"] == summary["cases"] == len(list((ROOT / "examples/casegym/cases").glob("*.json")))
-    for metric in ("claims", "gaps", "citations"):
+    for metric in ("claims", "sources", "gaps", "citations"):
         assert summary[metric]["rate"] == 1
+    assert summary["sources"]["total"] == summary["claims"]["total"]
     assert summary["unscored"] == summary["forbidden_claims"] == 0
 
 
@@ -32,6 +33,24 @@ def test_strict_reports_misses_without_claiming_vacuous_compliance():
     assert output["summary"]["citations"]["rate"] is None
     assert output["summary"]["claims"]["rate"] == 0
     assert any(row["score"]["expected_claims"]["missing"] for row in output["results"])
+
+
+def test_strict_rejects_wrong_source_even_when_every_reference_was_read(tmp_path):
+    case = json.loads((ROOT / "examples/casegym/cases/serial-revised-label.json").read_text(encoding="utf-8"))
+    sources = case["expected_sources"]
+    sources[case["expected_claims"][0]] = sources[case["expected_claims"][1]]
+    path = tmp_path / "swapped.json"
+    path.write_text(json.dumps(case), encoding="utf-8")
+    result = run_suite("--cases", str(tmp_path))
+    assert result.returncode == 1
+    output = json.loads(result.stdout)
+    assert output["summary"]["citations"]["rate"] == 1
+    assert output["summary"]["sources"]["matched"] == 2
+    assert output["results"][0]["score"]["expected_sources"]["missing"] == [case["expected_claims"][0]]
+
+    sources[case["expected_claims"][0]][0]["version"] = 1
+    path.write_text(json.dumps(case), encoding="utf-8")
+    assert run_suite("--cases", str(tmp_path)).returncode == 2
 
 
 def test_empty_suite_is_an_input_error(tmp_path):

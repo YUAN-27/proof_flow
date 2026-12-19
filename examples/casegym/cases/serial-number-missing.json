@@ -2,6 +2,9 @@
   "case_id": "synthetic-serial-number-missing",
   "template_family": "serial-number-mismatch",
   "split": "dev",
+  "expected_sources": {
+    "订单记录序列号为 SN123": [{"evidenceId": "order-1", "version": 1}]
+  },
   "dispute_type": "serial_number_mismatch",
   "evidence_versions": [
     {"id": "order-1", "version": 1, "text": "订单记录序列号为 SN123。"},

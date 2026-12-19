@@ -69,8 +69,10 @@ def _ground(facts: list[Fact], sentences: list[tuple[int, str]]) -> list[Observa
         if not re.search(signals[fact.kind], sentence):
             raise VerificationFailure("Fact does not match the source category")
         if fact.kind in ("order", "device"):
-            if not re.search(r"(?:序列号|机身码|串号|S/N|SN)[为是：: \t]*" + re.escape(fact.value), sentence, re.I):
-                raise VerificationFailure("No serial number marker")
+            # A substring of a different serial followed by a matching logistics ID is not proof.
+            serials = re.findall(r"(?:序列号|机身码|串号|S/N|SN)[为是：: \t]*([A-Za-z0-9_-]+)", sentence, re.I)
+            if serials != [fact.value]:
+                raise VerificationFailure("Missing or ambiguous serial number")
             if fact.kind == "device" and re.search(signals["order"], sentence):
                 raise VerificationFailure("An order is not proof of receipt")
         else:

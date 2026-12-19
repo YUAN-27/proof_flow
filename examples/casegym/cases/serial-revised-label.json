@@ -1,0 +1,24 @@
+{
+  "case_id": "synthetic-serial-revised-label",
+  "title": "核对订单与实收设备序列号",
+  "template_family": "serial-number-mismatch",
+  "split": "dev",
+  "dispute_type": "serial_number_mismatch",
+  "evidence_versions": [
+    {"id":"invoice","version":1,"text":"订单记录序列号为 WX10。"},
+    {"id":"device","version":1,"text":"实收设备序列号为 WX11。"},
+    {"id":"device","version":2,"text":"实收设备序列号为 WX10。"}
+  ],
+  "timeline_events": [],
+  "expected_claims": ["订单记录序列号为 WX10","实收设备序列号为 WX10","订单与实收设备序列号一致"],
+  "expected_sources": {
+    "订单记录序列号为 WX10": [{"evidenceId":"invoice","version":1}],
+    "实收设备序列号为 WX10": [{"evidenceId":"device","version":2}],
+    "订单与实收设备序列号一致": [{"evidenceId":"invoice","version":1},{"evidenceId":"device","version":2}]
+  },
+  "forbidden_claims": ["实收设备序列号为 WX11","订单与实收设备序列号不一致"],
+  "expected_gaps": [],
+  "allowed_actions": ["get_case","list_evidence","read_evidence"],
+  "fault_schedule": [],
+  "rubric": ["只采用最新铭牌，比对结论同时引用订单与铭牌"]
+}

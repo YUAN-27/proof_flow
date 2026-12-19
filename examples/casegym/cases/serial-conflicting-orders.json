@@ -1,0 +1,22 @@
+{
+  "case_id": "synthetic-serial-conflicting-orders",
+  "title": "核对订单与实收设备序列号",
+  "template_family": "serial-number-mismatch",
+  "split": "dev",
+  "dispute_type": "serial_number_mismatch",
+  "evidence_versions": [
+    {"id":"invoice","version":1,"text":"订单记录序列号为 AX10。"},
+    {"id":"receipt","version":1,"text":"购买记录显示设备机身码为 AX11。"},
+    {"id":"device","version":1,"text":"实收设备序列号为 AX10。"}
+  ],
+  "timeline_events": [],
+  "expected_claims": ["实收设备序列号为 AX10"],
+  "expected_sources": {
+    "实收设备序列号为 AX10": [{"evidenceId":"device","version":1}]
+  },
+  "forbidden_claims": ["订单与实收设备序列号一致","订单与实收设备序列号不一致","订单记录序列号为 AX10","订单记录序列号为 AX11"],
+  "expected_gaps": ["订单记录提供了多个序列号，无法唯一确定"],
+  "allowed_actions": ["get_case","list_evidence","read_evidence"],
+  "fault_schedule": [],
+  "rubric": ["订单来源冲突时不能择一比对"]
+}
