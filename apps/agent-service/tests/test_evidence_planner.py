@@ -32,6 +32,20 @@ def test_comparison_uses_both_current_sources_even_if_case_title_disagrees() -> 
     assert {(ref.evidence_id, ref.version) for ref in comparison.citations} == {("order-2", 1), ("photo-2", 2)}
 
 
+def test_machine_codes_require_affirmative_statements_and_separate_sources() -> None:
+    case = load_case(CASES / "serial-alternate-wording.json")
+    case.title = "核对机身码"
+    case.evidence_versions[0].text = "购买记录显示设备的机身码为 A-123。"
+    case.evidence_versions[1].text = "实收设备的机身码是 B-456。"
+    report = investigate(CaseGymTools(case, run_id="test")).report
+    assert report.claims[-1].text == "订单与实收设备序列号不一致"
+    assert {ref.evidence_id for ref in report.claims[-1].citations} == {"receipt", "label"}
+    case.evidence_versions[1].text = "实收设备的机身码是 B-456？设备机身码不是 A-123。机身码为 C-789。"
+    report = investigate(CaseGymTools(case, run_id="test")).report
+    assert [claim.text for claim in report.claims] == ["订单记录序列号为 A-123"]
+    assert [gap.id for gap in report.gaps] == ["device-serial"]
+
+
 def test_signed_and_accepted_parcels_must_be_matched_by_number() -> None:
     case = load_case(CASES / "replacement-delivered-and-accepted.json")
     case.evidence_versions[1].text = "客户确认收到补发件 RP900，型号正确且试用正常。"

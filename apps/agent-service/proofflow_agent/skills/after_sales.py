@@ -18,10 +18,14 @@ from proofflow_agent.tools.models import CaseSnapshot, EvidenceVersion, ReadEvid
 # Match complete statements so a question, a negation or a tentative reading cannot
 # be promoted to a fact by matching a substring. Preserve identifier case.
 _IDENTIFIER = r"([A-Za-z0-9][A-Za-z0-9_-]{1,63})"
-_ORDER = re.compile(r"订单(?:记录|显示|中)?(?:的)?(?:设备)?序列号(?:为|是|:)?\s*" + _IDENTIFIER)
+_SERIAL = r"(?:序列号|机身码)"
+_ORDER = re.compile(
+    r"(?:订单(?:记录|显示|中)?|购买记录(?:中)?(?:写明|显示)?)(?:这台)?(?:的)?(?:设备|机器)?(?:的)?"
+    + _SERIAL + r"(?:为|是|:)?\s*" + _IDENTIFIER
+)
 _DEVICE = re.compile(
-    r"(?:客服复核)?(?:实收|收到的|收货)?(?:设备|机器|机身)(?:标签|铭牌)?(?:,|的)?"
-    r"(?:清晰|显示)?序列号(?:为|是|:)?\s*" + _IDENTIFIER
+    r"(?:客服复核)?(?:实收|(?:实际)?收到的|收货)?(?:设备|机器|机身)"
+    r"(?:,?(?:标签|铭牌)(?:上)?)?(?:,|的)?(?:清晰|显示)?" + _SERIAL + r"(?:为|是|:)?\s*" + _IDENTIFIER
 )
 _SIGNED = re.compile(
     r"(?:承运商记录|物流显示|物流记录)?补发件\s*" + _IDENTIFIER + r"\s*已(?:由收件人)?签收"
@@ -98,7 +102,7 @@ def relevant_statements(text: str) -> Iterable[str]:
     # Keep the same statement boundaries as the extraction rules, including
     # questions and negations. File names are scheduling hints only.
     for sentence in re.split(r"[。;!\r\n]+", normalize("NFKC", text)):
-        if "序列号" in sentence or "补发" in sentence:
+        if re.search(_SERIAL, sentence) or "补发" in sentence:
             yield sentence.strip()
 
 
@@ -153,14 +157,14 @@ def build_report(
     rules = ((_ORDER, orders), (_DEVICE, devices), (_SIGNED, signed), (_ACCEPTED, accepted), (_REJECTED, rejected))
     # The case title and description can select a question, never answer it.
     topic = f"{case.title} {case.description or ''}"
-    check_serial = "序列号" in topic
+    check_serial = bool(re.search(_SERIAL, topic))
     check_replacement = "补发" in topic
     references = []
     for read in reads:
         citation = EvidenceReference(evidence_id=read.evidence.evidence_id, version=read.evidence.version)
         references.append(citation)
         text = normalize("NFKC", read.text)
-        check_serial |= "序列号" in text
+        check_serial |= bool(re.search(_SERIAL, text))
         check_replacement |= "补发" in text
         for sentence in re.split(r"[。;!\r\n]+", text):
             sentence = sentence.strip().removesuffix(".")
