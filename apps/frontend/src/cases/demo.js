@@ -70,10 +70,10 @@ export function createDemo() {
     throw new Error('Unsupported demo action')
   }
 
-  function upload(id, file) {
+  function upload(id, file, description = '') {
     const meta = {
       id: crypto.randomUUID(), filename: file.name, contentType: file.type,
-      sizeBytes: file.size, uploadedBy: actorId,
+      sizeBytes: file.size, uploadedBy: actorId, description: description.trim(),
     }
     attachments.get(id).push({ meta, file })
     return meta

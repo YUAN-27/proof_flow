@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import EvidenceImage from './EvidenceImage.vue'
 import { downloadEvidence, listEvidence, listExtractions, readLatestExtraction, uploadEvidence } from './caseApi.js'
-import { imageTypes, maxFileBytes, uploadErrorMessages, validateFile } from './evidenceRules.js'
+import { imageTypes, maxDescriptionLength, maxFileBytes, uploadErrorMessages, validateFile } from './evidenceRules.js'
 import { startExtractionPolling } from './extractionPoll.js'
 import { runUploadQueue } from './uploadQueue.js'
 
@@ -166,6 +166,7 @@ function add(files, replace = null) {
   const rows = Array.from(files, file => ({
     key: ++nextId, file, filename: file.name, sizeBytes: file.size,
     contentType: file.type || types[extension(file.name)],
+    description: replace?.description || '',
     error: validateFile(file), progress: null,
   }))
   if (!rows.length) return
@@ -226,7 +227,7 @@ async function upload(rows = ready.value) {
   await run('upload', async signal => {
     const count = await runUploadQueue(rows, {
       signal,
-      send: (row, onProgress) => uploadEvidence(props.credential, props.caseId, row.file, signal, onProgress),
+      send: (row, onProgress) => uploadEvidence(props.credential, props.caseId, row.file, signal, onProgress, row.description),
       onUploaded: (created, row) => {
         entries.value = [...entries.value, created]
         emit('uploaded', created.id)
@@ -291,9 +292,9 @@ onUnmounted(() => {
           <path d="M4 15v5h16v-5M12 16V4m-6 6 6-6 6 6"/>
         </svg>
         <span><strong>选择证据文件</strong> 或拖到这里</span>
-        <span class="muted">Ctrl / ⌘ + V 粘贴截图</span>
+        <span class="muted">支持多选 · Ctrl / ⌘ + V 粘贴截图</span>
       </label>
-      <p id="case-evidence-help" class="muted">PDF、PNG 或 JPEG，每个文件不超过 10 MiB。</p>
+      <p id="case-evidence-help" class="muted">PDF、PNG 或 JPEG，每个文件不超过 10 MiB，可一次选择多个文件并逐项填写描述。</p>
       <ul v-if="queue.length || entries.length" aria-label="附件列表">
         <li v-for="row in [...queue, ...entries]" :key="row.id ?? 'local-' + row.key" :class="{ invalid: row.error }"
           :id="row.id ? 'attachment-' + row.id : undefined" tabindex="-1">
@@ -315,12 +316,16 @@ onUnmounted(() => {
             </template>
             <button v-else-if="row.error" type="button" :disabled="busy || disabled" @click="retry(row)">重试</button>
             <button type="button" :aria-label="'移除 ' + row.filename" :disabled="isUploading" @click="remove(row)">移除</button>
+            <input v-model="row.description" class="description-input" type="text" :maxlength="maxDescriptionLength"
+              :aria-label="row.filename + ' 的文件描述'" :disabled="isUploading || disabled"
+              placeholder="添加文件描述（选填，例如：鼠标底部铭牌实拍）">
             <small v-if="row.error" role="alert" class="failure">{{ row.error }}</small>
           </template>
           <template v-else>
             <button v-if="states.get(row.id) === 'SUCCEEDED'" type="button" :aria-label="'查看 ' + row.filename + ' 的识别文本'"
               aria-haspopup="dialog" :disabled="busy" @click="openExtraction(row)">识别文本</button>
             <button type="button" :aria-label="'下载 ' + row.filename" :disabled="busy" @click="download(row)">下载</button>
+            <p v-if="row.description" class="entry-description" :title="row.description">{{ row.description }}</p>
           </template>
         </li>
       </ul>
@@ -367,7 +372,7 @@ h4, p { margin: 0; overflow-wrap: anywhere; }
 .drop strong, svg { color: var(--text-accent); }
 .drop:hover, .drop:focus-within, .hovering { background: var(--tint); border: 1px solid var(--accent); }
 .drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-ul { margin: 0; list-style: none; padding: 0; max-height: 224px; overflow-y: auto; }
+ul { margin: 0; list-style: none; padding: 0; max-height: 340px; overflow-y: auto; }
 li {
   position: relative;
   display: flex;
@@ -384,6 +389,25 @@ li > button:not(.thumb) { padding: 4px; border-color: transparent; color: var(--
 .info > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .format { width: 36px; text-align: center; font: var(--type-code); display: grid; place-items: center; height: 36px; color: var(--text-accent); background: var(--tint); border-radius: 4px; }
 .failure { flex-basis: 100%; color: var(--danger); }
+.description-input {
+  flex-basis: 100%;
+  min-width: 0;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--control);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--text-primary);
+  font: var(--type-list);
+}
+.description-input::placeholder { color: var(--text-placeholder); }
+.entry-description {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font: var(--type-caption);
+  overflow-wrap: anywhere;
+}
 .progress { position: absolute; inset: auto 0 0; background: var(--wash); }
 .progress div { height: 4px; background: var(--accent); transition: width var(--speed) linear; }
 .extraction-dialog { width: min(640px, calc(100vw - 32px)); max-height: 85dvh; overflow: auto; }

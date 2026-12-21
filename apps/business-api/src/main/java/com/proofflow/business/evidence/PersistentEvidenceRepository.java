@@ -23,7 +23,8 @@ final class PersistentEvidenceRepository implements EvidenceRepository {
         // Keep the object if SQL fails. A connection error can hide a successful commit.
         metadata.insert(tenantId, new MySqlEvidenceMetadataRepository.Entry(
             attachment.id(), attachment.caseId(), attachment.filename(), attachment.contentType(),
-            attachment.sizeBytes(), attachment.uploadedAt(), attachment.uploadedBy(), key));
+            attachment.sizeBytes(), attachment.uploadedAt(), attachment.uploadedBy(),
+            attachment.description(), key));
         return true;
     }
 
@@ -42,6 +43,6 @@ final class PersistentEvidenceRepository implements EvidenceRepository {
 
     private static Metadata toMetadata(MySqlEvidenceMetadataRepository.Entry entry) {
         return new Metadata(entry.id(), entry.caseId(), entry.filename(), entry.contentType(),
-            entry.sizeBytes(), entry.uploadedAt(), entry.uploadedBy());
+            entry.sizeBytes(), entry.uploadedAt(), entry.uploadedBy(), entry.description());
     }
 }

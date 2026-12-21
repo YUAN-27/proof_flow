@@ -93,10 +93,12 @@ export function listEvidence(token, caseId, signal) {
   return request(evidencePath(caseId), token, { signal })
 }
 
-export async function uploadEvidence(credential, caseId, file, signal, onProgress) {
-  if (import.meta.env.DEV && credential?.demo) return credential.demo.upload(caseId, file)
+export async function uploadEvidence(credential, caseId, file, signal, onProgress, description = '') {
+  const trimmed = typeof description === 'string' ? description.trim() : ''
+  if (import.meta.env.DEV && credential?.demo) return credential.demo.upload(caseId, file, trimmed)
   const body = new FormData()
   body.append('file', file)
+  if (trimmed) body.append('description', trimmed)
   try {
     const headers = await caseHeaders(credential, 'POST', signal)
     signal?.throwIfAborted()

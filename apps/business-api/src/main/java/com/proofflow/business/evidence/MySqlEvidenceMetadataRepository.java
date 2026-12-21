@@ -19,7 +19,7 @@ import java.util.UUID;
 /** Stores metadata for objects that have already been written to object storage. */
 final class MySqlEvidenceMetadataRepository {
     private static final String SELECT_FOR_CASE = """
-        SELECT evidence_id, filename, content_type, size_bytes, uploaded_at, uploaded_by, object_key
+        SELECT evidence_id, filename, content_type, size_bytes, uploaded_at, uploaded_by, description, object_key
         FROM case_evidence
         WHERE tenant_id = :tenantId AND case_id = :caseId
         """;
@@ -50,6 +50,7 @@ final class MySqlEvidenceMetadataRepository {
                 .add("size_bytes", entry.sizeBytes())
                 .utcMicros("uploaded_at", entry.uploadedAt())
                 .add("uploaded_by", entry.uploadedBy())
+                .add("description", entry.description())
                 .utf8Bytes("object_key", entry.objectKey());
             if (jobs == null) {
                 db.insert("case_evidence", params);
@@ -130,10 +131,20 @@ final class MySqlEvidenceMetadataRepository {
             row.longValue("size_bytes"),
             row.utcInstant("uploaded_at"),
             row.string("uploaded_by"),
+            row.string("description"),
             row.utf8String("object_key")
         );
     }
 
     record Entry(UUID id, UUID caseId, String filename, String contentType, long sizeBytes, Instant uploadedAt,
-                 String uploadedBy, String objectKey) {}
+                 String uploadedBy, String description, String objectKey) {
+        Entry {
+            description = description == null ? "" : description;
+        }
+
+        Entry(UUID id, UUID caseId, String filename, String contentType, long sizeBytes, Instant uploadedAt,
+              String uploadedBy, String objectKey) {
+            this(id, caseId, filename, contentType, sizeBytes, uploadedAt, uploadedBy, "", objectKey);
+        }
+    }
 }

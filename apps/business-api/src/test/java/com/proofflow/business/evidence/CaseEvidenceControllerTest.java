@@ -46,16 +46,20 @@ class CaseEvidenceControllerTest {
             .andExpect(status().isOk()).andExpect(content().json("[]"));
 
         var result = mvc.perform(multipart(PATH, caseId).file(file("凭证.pdf", PDF))
+                .param("description", "  订单结算凭证  ")
                 .header(HttpHeaders.AUTHORIZATION, AUTHORIZATION))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.filename").value("凭证.pdf"))
             .andExpect(jsonPath("$.contentType").value("application/pdf"))
             .andExpect(jsonPath("$.uploadedBy").value("reviewer"))
+            .andExpect(jsonPath("$.description").value("订单结算凭证"))
             .andExpect(jsonPath("$.sizeBytes").value(PDF.length))
             .andReturn();
         String id = json.readTree(result.getResponse().getContentAsByteArray()).path("id").asText();
         mvc.perform(get(PATH, caseId).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION))
-            .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(id));
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].id").value(id))
+            .andExpect(jsonPath("$[0].description").value("订单结算凭证"));
         mvc.perform(get(result.getResponse().getHeader(HttpHeaders.LOCATION))
                 .header(HttpHeaders.AUTHORIZATION, AUTHORIZATION))
             .andExpect(status().isOk())
@@ -97,6 +101,14 @@ class CaseEvidenceControllerTest {
         mvc.perform(multipart(PATH, caseId).file(file("large.pdf", new byte[CaseEvidenceController.MAX_FILE_BYTES + 1]))
                 .header(HttpHeaders.AUTHORIZATION, AUTHORIZATION))
             .andExpect(status().isPayloadTooLarge());
+        mvc.perform(multipart(PATH, caseId).file(file("desc.pdf", PDF))
+                .param("description", "字".repeat(CaseEvidenceController.MAX_DESCRIPTION_LENGTH + 1))
+                .header(HttpHeaders.AUTHORIZATION, AUTHORIZATION))
+            .andExpect(status().isBadRequest());
+        mvc.perform(multipart(PATH, caseId).file(file("ctrl.pdf", PDF))
+                .param("description", "bad\u0000text")
+                .header(HttpHeaders.AUTHORIZATION, AUTHORIZATION))
+            .andExpect(status().isBadRequest());
         mvc.perform(get(PATH, caseId).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION))
             .andExpect(status().isOk()).andExpect(content().json("[]"));
     }

@@ -36,6 +36,7 @@ import java.util.UUID;
 class CaseEvidenceController {
     static final String PATH = "/api/v1/cases/{caseId}/evidence";
     static final int MAX_FILE_BYTES = 10 * 1024 * 1024;
+    static final int MAX_DESCRIPTION_LENGTH = 500;
     private static final byte[] PDF = "%PDF-".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] PNG = HexFormat.of().parseHex("89504e470d0a1a0a");
     private static final byte[] JPEG = HexFormat.of().parseHex("ffd8ff");
@@ -50,13 +51,15 @@ class CaseEvidenceController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     ResponseEntity<Metadata> upload(@RequestAttribute(ActorContext.REQUEST_ATTRIBUTE) ActorContext actor,
-                                    @PathVariable UUID caseId, @RequestParam("file") MultipartFile file) throws IOException {
+                                    @PathVariable UUID caseId, @RequestParam("file") MultipartFile file,
+                                    @RequestParam(value = "description", required = false) String description) throws IOException {
         requireCase(actor, caseId);
         var filename = file.getOriginalFilename();
         if (filename == null || filename.isBlank() || filename.length() > 255 || filename.contains("/")
             || filename.contains("\\") || filename.chars().anyMatch(Character::isISOControl)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid filename");
         }
+        String normalizedDescription = normalizeDescription(description);
         if (file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Evidence file is empty");
         }
@@ -66,7 +69,7 @@ class CaseEvidenceController {
 
         byte[] bytes = file.getBytes();
         var metadata = new Metadata(UUID.randomUUID(), caseId, filename, detectContentType(bytes),
-            bytes.length, Instant.now(), actor.actorId());
+            bytes.length, Instant.now(), actor.actorId(), normalizedDescription);
         if (!evidence.insert(actor.tenantId(), metadata, bytes)) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Local evidence storage is full");
         }
@@ -103,6 +106,20 @@ class CaseEvidenceController {
     @ExceptionHandler(EvidenceStorageException.class)
     ResponseEntity<Void> storageUnavailable() {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+    }
+
+    private static String normalizeDescription(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.strip();
+        if (trimmed.length() > MAX_DESCRIPTION_LENGTH) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Description must not exceed 500 characters");
+        }
+        if (trimmed.chars().anyMatch(ch -> Character.isISOControl(ch) && ch != '\n')) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Description contains invalid control characters");
+        }
+        return trimmed;
     }
 
     private static String detectContentType(byte[] content) {

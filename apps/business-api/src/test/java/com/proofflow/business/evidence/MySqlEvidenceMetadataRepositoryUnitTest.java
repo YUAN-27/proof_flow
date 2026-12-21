@@ -73,6 +73,7 @@ class MySqlEvidenceMetadataRepositoryUnitTest {
                 size_bytes INT NOT NULL,
                 uploaded_at DATETIME(6) NOT NULL,
                 uploaded_by VARCHAR(191) NOT NULL,
+                description VARCHAR(500) NOT NULL DEFAULT '',
                 object_key VARBINARY(255) NOT NULL,
                 PRIMARY KEY (tenant_id, case_id, evidence_id),
                 UNIQUE KEY uq_case_evidence_object_key (object_key)
@@ -110,7 +111,8 @@ class MySqlEvidenceMetadataRepositoryUnitTest {
         assertThat(evidence.find("tenant-a", otherCase, FIRST)).isEmpty();
         assertThat(evidence.find("tenant-a", caseId, FIRST)).contains(new Entry(
             first.id(), first.caseId(), first.filename(), first.contentType(),
-            first.sizeBytes(), NOW.truncatedTo(ChronoUnit.MICROS), first.uploadedBy(), first.objectKey()
+            first.sizeBytes(), NOW.truncatedTo(ChronoUnit.MICROS), first.uploadedBy(),
+            first.description(), first.objectKey()
         ));
     }
 
@@ -138,6 +140,6 @@ class MySqlEvidenceMetadataRepositoryUnitTest {
     }
 
     private static Entry entry(UUID id, UUID caseId, String key) {
-        return new Entry(id, caseId, "凭证.pdf", "application/pdf", 12, NOW, "操作者", key);
+        return new Entry(id, caseId, "凭证.pdf", "application/pdf", 12, NOW, "操作者", "鼠标底部铭牌实拍", key);
     }
 }
