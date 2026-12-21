@@ -23,6 +23,34 @@ button.primary { background: var(--action); color: var(--on-action); border-colo
 button.primary:enabled:hover { background: var(--pressed); }
 button.primary:disabled { background: var(--wash); color: var(--text-disabled); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 9999; }
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+.theme-reveal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--paper);
+  color: var(--text-primary);
+  will-change: clip-path;
+  contain: strict;
+}
+.theme-reveal-viewport {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
 dialog { padding: 0; background: var(--sheet); border: 1px solid var(--rule); color: var(--ink); border-radius: 10px; box-shadow: var(--raised); max-width: calc(100vw - 24px); }
 dialog::backdrop { background: var(--overlay); }
 .muted { color: var(--text-secondary); font: var(--type-caption); }

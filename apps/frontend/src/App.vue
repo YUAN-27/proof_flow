@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
-import { theme, toggleTheme } from './ui/theme.js'
+import { theme, toggleTheme, recordThemePointer } from './ui/theme.js'
 import Icon from './ui/Icon.vue'
 import StaffWorkspace from './cases/StaffWorkspace.vue'
 
@@ -61,7 +61,15 @@ onUnmounted(() => {
         <button :disabled="pending" @click="checkHealth">重新检查</button>
       </div>
     </details>
-    <button class="ghost row" :aria-label="theme === 'dark' ? '切换浅色主题' : '切换深色主题'" @click="toggleTheme">
+    <button
+      type="button"
+      class="ghost row theme-toggle"
+      :aria-label="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
+      :aria-pressed="theme === 'dark'"
+      @pointerdown="recordThemePointer"
+      @touchstart.passive="recordThemePointer"
+      @click="toggleTheme"
+    >
       <Icon name="theme" />
     </button>
     <div id="account"></div>
@@ -75,6 +83,7 @@ h1 { font: var(--type-brand); letter-spacing: -.3px; margin-right: auto; }
 details { position: relative; color: var(--text-secondary); font: var(--type-caption); }
 .health { position: absolute; top: 32px; right: 0; z-index: 4; padding: 16px; background: var(--sheet); box-shadow: var(--raised); width: 192px; }
 .health p { margin-bottom: 8px; }
+.theme-toggle { touch-action: manipulation; }
 #account { min-width: 0; }
 @media (max-width: 640px) { details summary span { display: none; } .health { right: -48px; } }
 </style>
