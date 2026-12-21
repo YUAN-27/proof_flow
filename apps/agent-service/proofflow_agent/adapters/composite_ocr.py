@@ -31,3 +31,15 @@ class CompositeOcr:
             logger.warning("Primary OCR failed (%s); falling back to %s", type(error).__name__, type(self._fallback).__name__)
 
         return self._fallback.extract(content, media_type=media_type)
+
+
+class RoutedOcr:
+    """Dispatch extraction to a media-type-specific adapter (e.g. JPEG photos -> VLM first)."""
+
+    def __init__(self, default: OcrAdapter, routes: dict[str, OcrAdapter]) -> None:
+        self._default = default
+        self._routes = dict(routes)
+
+    def extract(self, content: bytes, *, media_type: str) -> OcrResult:
+        adapter = self._routes.get(media_type, self._default)
+        return adapter.extract(content, media_type=media_type)
