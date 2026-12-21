@@ -9,7 +9,8 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
-from proofflow_agent.adapters.ocr import OcrResult
+from proofflow_agent.adapters.ocr import OcrAdapter, OcrResult
+from proofflow_agent.adapters.tesseract_ocr import TesseractOcr
 from proofflow_agent.adapters.windows_ocr import WindowsOcr
 from proofflow_agent.runtime.ocr_worker import (
     EvidenceVersion, OcrJobClaim, OcrJobClientUnavailableError, OcrWorker, OcrWorkerOutcome,
@@ -56,7 +57,7 @@ class OcrHttpClient:
         if response.status_code == 409:
             return None
         revision = response.headers.get("X-Evidence-Version-Id")
-        media_type = response.headers.get("Content-Type", "").split(";")[0]
+        media_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
         if (revision != claim.evidence_version_id or not 0 < len(response.content) <= 10 * 1024 * 1024
                 or media_type not in {"image/png", "image/jpeg", "application/pdf"}):
             raise OcrJobClientUnavailableError("Unexpected OCR content")
@@ -71,6 +72,17 @@ class OcrHttpClient:
         return response.status_code == 204
 
 
+def default_adapter() -> OcrAdapter:
+    engine = os.environ.get("PROOFFLOW_OCR_ENGINE", "").strip().lower()
+    if engine == "windows":
+        return WindowsOcr()
+    if engine == "tesseract":
+        return TesseractOcr()
+    if engine:
+        raise ValueError(f"Unsupported PROOFFLOW_OCR_ENGINE: {engine}")
+    return WindowsOcr() if os.name == "nt" else TesseractOcr()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--once", action="store_true")
@@ -78,7 +90,7 @@ def main() -> None:
     token = os.environ["PROOFFLOW_WORKER_TOKEN"]
     with httpx.Client(base_url=os.environ["PROOFFLOW_BUSINESS_URL"], timeout=12,
                       headers={"Authorization": f"Bearer {token}"}) as client:
-        worker = OcrWorker(OcrHttpClient(client), WindowsOcr())
+        worker = OcrWorker(OcrHttpClient(client), default_adapter())
         if args.once:
             outcome = worker.run_once()
             print(outcome.name)
