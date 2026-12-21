@@ -8,9 +8,12 @@ import com.proofflow.business.job.JobStore;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** Stores metadata for objects that have already been written to object storage. */
@@ -83,6 +86,34 @@ final class MySqlEvidenceMetadataRepository {
             );
         } catch (DatabaseAccessException error) {
             throw new EvidenceStorageException("Could not read case evidence metadata", causeOf(error));
+        }
+    }
+
+    /** Returns the subset of object keys that are currently referenced by case_evidence rows. */
+    Set<String> findExistingObjectKeys(Collection<String> objectKeys) {
+        if (objectKeys == null || objectKeys.isEmpty()) {
+            return Set.of();
+        }
+        var placeholders = new StringBuilder();
+        var params = DbParams.empty();
+        int index = 0;
+        for (String key : objectKeys) {
+            if (index > 0) {
+                placeholders.append(", ");
+            }
+            String name = "k" + index++;
+            placeholders.append(':').append(name);
+            params = params.utf8Bytes(name, key);
+        }
+        try {
+            var rows = db.queryList(
+                "SELECT object_key FROM case_evidence WHERE object_key IN (" + placeholders + ")",
+                params,
+                row -> row.utf8String("object_key")
+            );
+            return new HashSet<>(rows);
+        } catch (DatabaseAccessException error) {
+            throw new EvidenceStorageException("Could not verify existing evidence object keys", causeOf(error));
         }
     }
 
