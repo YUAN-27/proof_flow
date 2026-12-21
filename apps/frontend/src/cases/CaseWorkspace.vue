@@ -140,6 +140,7 @@ async function inspect(id) {
   evidence.value?.inspect(id)
 }
 const view = ref('evidence')
+const visitedTabs = ref({ evidence: true, activity: false, ai: false })
 const tabs = [
   { icon: 'evidence', label: '证据' },
   { icon: 'activity', label: '活动' },
@@ -147,6 +148,7 @@ const tabs = [
 ]
 function showView(key) {
   view.value = key
+  if (key in visitedTabs.value) visitedTabs.value[key] = true
   collapseMobile()
   nextTick(() => document.getElementById('view-' + key)?.focus())
 }
@@ -179,6 +181,7 @@ async function focusDetails() {
 function displayCase(record) {
   if (selected.value?.id !== record.id) {
     view.value = 'evidence'
+    visitedTabs.value = { evidence: true, activity: false, ai: false }
     extractions.value = []
     supplement.value = null
   }
@@ -280,7 +283,15 @@ function toggleArchive() {
   <section v-else class="workspace" @keydown.esc="collapseMobile" aria-label="工单工作台">
     <CommandPalette ref="palette" :commands="commands" @toggle-sidebar="navOpen = !navOpen" />
     <div class="toolbar row">
-      <button class="ghost row" :aria-expanded="navOpen" aria-label="切换侧栏" @click="navOpen = !navOpen"><Icon name="sidebar" /></button>
+      <button
+        type="button"
+        class="ghost row sidebar-toggle"
+        :class="{ open: navOpen }"
+        :aria-expanded="navOpen"
+        :aria-label="navOpen ? '收起侧栏' : '展开侧栏'"
+        :title="navOpen ? '收起侧栏' : '展开侧栏'"
+        @click="navOpen = !navOpen"
+      ><Icon :name="navOpen ? 'sidebar-open' : 'sidebar'" /></button>
       <h2>售后事件</h2>
       <button class="row commands" aria-label="命令面板" @click="palette.open()"><Icon name="search" /><span>命令</span><kbd>⌘ / Ctrl K</kbd></button>
       <button class="primary row" :disabled="!ready" @click="create"><Icon name="add" />创建工单</button>
@@ -298,54 +309,58 @@ function toggleArchive() {
       处理后可切换、创建或更新工单。<a href="#case-evidence-title" @click.prevent="showView('evidence')">查看附件</a>
     </p>
     <div class="workspace-grid" :class="{ split: selected }">
-      <nav v-show="navOpen" aria-label="事件视图">
-        <p class="muted">工作区</p>
-        <button v-for="item in filters" :key="item.key" class="row ghost"
-          :aria-current="(item.key === 'ARCHIVED' ? showArchived : (!showArchived && status === item.key)) ? 'page' : undefined"
-          :disabled="!ready" @click="filter(item.key)">
-          <StatusMark v-if="item.key && item.key !== 'ARCHIVED'" :status="item.key" /><Icon v-else name="events" />{{ item.label }}
-        </button>
+      <nav class="nav-shell" :class="{ collapsed: !navOpen }" :aria-hidden="!navOpen || undefined" :inert="!navOpen || undefined" aria-label="事件视图">
+        <div class="nav-inner">
+          <p class="muted">工作区</p>
+          <button v-for="item in filters" :key="item.key" class="row ghost"
+            :aria-current="(item.key === 'ARCHIVED' ? showArchived : (!showArchived && status === item.key)) ? 'page' : undefined"
+            :disabled="!ready" @click="filter(item.key)">
+            <StatusMark v-if="item.key && item.key !== 'ARCHIVED'" :status="item.key" /><Icon v-else name="events" />{{ item.label }}
+          </button>
+        </div>
       </nav>
       <CaseQueue ref="queue" v-model:status="status" class="queue"
         :credential="credential" :states="states" :selected-id="selected?.id" :revision="queueRevision"
         :archived="showArchived" :disabled="pending || blocked" @select="loadCase($event, true)" />
-      <section v-if="selected" class="panel detail" aria-labelledby="case-detail-title" :aria-busy="pending">
-        <div class="detail-heading row">
-          <button class="ghost row" :disabled="pending || blocked" @click="back"><Icon name="back" />返回队列</button>
-          <code class="truncate" :title="selected.id">{{ selected.id }}</code>
-          <button class="ghost row" aria-label="刷新工单" :disabled="!ready" @click="loadCase(selected.id)"><Icon name="refresh" /></button>
-        </div>
-        <h3 id="case-detail-title" ref="detailHeading" tabindex="-1">{{ selected.title }}</h3>
-        <p v-if="selected.description" class="case-description reading">{{ selected.description }}</p>
-        <div class="row metadata">
-          <StatusMark :status="selected.status" />{{ state?.label || selected.status }}
-          <small>版本 {{ selected.version }}</small>
-          <small v-if="state?.next === 'CLOSED'">关闭后不可重新打开</small>
-          <button v-if="state?.action && !selected.archivedAt" class="primary" :disabled="!ready || requiresRefresh" @click="advanceCase">
-            {{ action === 'advanceCase' ? '正在更新…' : state.action }}
-          </button>
-          <button v-if="!credential.demo" type="button" class="ghost" :disabled="!ready || requiresRefresh" @click="toggleArchive">
-            {{ action === 'toggleArchive' ? '处理中…' : (selected.archivedAt ? '取消归档' : '归档') }}
-          </button>
-        </div>
-        <div class="tabs row" role="group" aria-label="事件详情视图">
-          <button v-for="item in tabs" :id="'view-' + item.icon" :key="item.icon"
-            class="ghost row" :aria-pressed="view === item.icon" @click="showView(item.icon)">
-            <Icon :name="item.icon" />{{ item.label }}
-            <small v-if="item.icon === 'ai'" aria-hidden="true">{{ analysis?.summary }}</small>
-          </button>
-        </div>
-        <SupplementProgress v-if="supplement && view === 'evidence'" :source="supplement"
-          :extractions="extractions" :latest="analysis?.latest" :busy="analysis?.busy || evidence?.isUploading"
-          @open="openInvestigation" @dismiss="supplement = null" />
-        <CaseEvidencePanel v-show="view === 'evidence'" ref="evidence" @extractions="extractions = $event" :disabled="pending" :key="selected.id"
-          @uploaded="supplement?.ids.push($event)"
-          :case-id="selected.id" :credential="credential" />
-        <CaseAuditTimeline v-show="view === 'activity'" :case-id="selected.id" :credential="credential"
-          :states="states" :version="selected.version" />
-        <AnalysisPanel ref="analysis" :open="view === 'ai'" :extractions="extractions" @inspect="inspect" @supplement="beginSupplement"
-          v-show="view === 'ai'" :key="selected.id + '-analysis'" :case-id="selected.id" :credential="credential" />
-      </section>
+      <Transition name="detail">
+        <section v-if="selected" :key="selected.id" class="panel detail" aria-labelledby="case-detail-title" :aria-busy="pending">
+          <div class="detail-heading row">
+            <button class="ghost row" :disabled="pending || blocked" @click="back"><Icon name="back" />返回队列</button>
+            <code class="truncate" :title="selected.id">{{ selected.id }}</code>
+            <button class="ghost row" aria-label="刷新工单" :disabled="!ready" @click="loadCase(selected.id)"><Icon name="refresh" /></button>
+          </div>
+          <h3 id="case-detail-title" ref="detailHeading" tabindex="-1">{{ selected.title }}</h3>
+          <p v-if="selected.description" class="case-description reading">{{ selected.description }}</p>
+          <div class="row metadata">
+            <StatusMark :status="selected.status" />{{ state?.label || selected.status }}
+            <small>版本 {{ selected.version }}</small>
+            <small v-if="state?.next === 'CLOSED'">关闭后不可重新打开</small>
+            <button v-if="state?.action && !selected.archivedAt" class="primary" :disabled="!ready || requiresRefresh" @click="advanceCase">
+              {{ action === 'advanceCase' ? '正在更新…' : state.action }}
+            </button>
+            <button v-if="!credential.demo" type="button" class="ghost" :disabled="!ready || requiresRefresh" @click="toggleArchive">
+              {{ action === 'toggleArchive' ? '处理中…' : (selected.archivedAt ? '取消归档' : '归档') }}
+            </button>
+          </div>
+          <div class="tabs row" role="group" aria-label="事件详情视图">
+            <button v-for="item in tabs" :id="'view-' + item.icon" :key="item.icon"
+              class="ghost row" :aria-pressed="view === item.icon" @click="showView(item.icon)">
+              <Icon :name="item.icon" />{{ item.label }}
+              <small v-if="item.icon === 'ai'" aria-hidden="true">{{ analysis?.summary }}</small>
+            </button>
+          </div>
+          <SupplementProgress v-if="supplement && view === 'evidence'" :source="supplement"
+            :extractions="extractions" :latest="analysis?.latest" :busy="analysis?.busy || evidence?.isUploading"
+            @open="openInvestigation" @dismiss="supplement = null" />
+          <CaseEvidencePanel v-show="view === 'evidence'" ref="evidence" @extractions="extractions = $event" :disabled="pending" :key="selected.id"
+            @uploaded="supplement?.ids.push($event)"
+            :case-id="selected.id" :credential="credential" />
+          <CaseAuditTimeline v-if="visitedTabs.activity" v-show="view === 'activity'" :case-id="selected.id" :credential="credential"
+            :states="states" :version="selected.version" />
+          <AnalysisPanel v-if="visitedTabs.ai" ref="analysis" :open="view === 'ai'" :extractions="extractions" @inspect="inspect" @supplement="beginSupplement"
+            v-show="view === 'ai'" :key="selected.id + '-analysis'" :case-id="selected.id" :credential="credential" />
+        </section>
+      </Transition>
     </div>
     <dialog ref="createDialog" aria-label="创建工单" @cancel="pending && $event.preventDefault()">
         <form class="panel" @submit.prevent="submitNewCase">
@@ -374,6 +389,9 @@ function toggleArchive() {
 <style scoped>
 .workspace { height: calc(100dvh - 48px); display: flex; flex-direction: column; background: var(--sheet); }
 .toolbar, .credential { padding: 8px var(--gutter); border-bottom: 1px solid var(--rule); }
+.sidebar-toggle { transition: background-color 180ms ease, color 180ms ease; }
+.sidebar-toggle.open { background: var(--wash); color: var(--text-primary); }
+.sidebar-toggle:not(.open) { color: var(--text-secondary); }
 .toolbar h2 { font: var(--type-component); margin-right: auto; }
 .commands { color: var(--text-secondary); font: var(--type-caption); }
 .credential { background: var(--tint); color: var(--text-accent); font: var(--type-caption); justify-content: space-between; padding-block: 4px; }
@@ -383,14 +401,44 @@ function toggleArchive() {
 .entry button { margin-top: 12px; padding: 9px; }
 .entry label { border-top: 1px solid var(--rule); padding-top: 20px; }
 .entry input { padding: 10px; }
-.workspace-grid { display: flex; min-height: 0; flex: 1; position: relative; }
-nav { padding: 16px 10px; background: var(--paper); width: var(--sidebar); flex: none; border-right: 1px solid var(--rule); overflow: auto; }
+.workspace-grid { display: flex; min-height: 0; flex: 1; position: relative; overflow: hidden; }
+.nav-shell {
+  width: var(--sidebar);
+  flex: 0 0 var(--sidebar);
+  overflow: hidden;
+  background: var(--paper);
+  border-right: 1px solid var(--rule);
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    flex-basis 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease,
+    border-color 200ms ease;
+}
+.nav-shell.collapsed {
+  width: 0;
+  flex-basis: 0;
+  opacity: 0;
+  border-right-color: transparent;
+  pointer-events: none;
+}
+.nav-inner {
+  width: var(--sidebar);
+  height: 100%;
+  padding: 16px 10px;
+  overflow: auto;
+  transform: translateX(0);
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.nav-shell.collapsed .nav-inner { transform: translateX(-14px); }
 nav p { margin: 4px 10px 8px; color: var(--text-tertiary); }
 nav button { font: var(--type-nav); width: 100%; margin-bottom: 2px; gap: 12px; }
 nav button[aria-current] { background: var(--tint); color: var(--text-accent); font-weight: var(--weight-emphasis); }
 .queue { flex: 1; }
 .split .queue { flex: 0 0 320px; border-right: 1px solid var(--rule); }
-.detail { flex: 1; min-width: 0; overflow: auto; padding: var(--gutter); overflow-wrap: anywhere; }
+.detail { flex: 1; min-width: 0; overflow: auto; padding: var(--gutter); overflow-wrap: anywhere; contain: layout style; }
+.detail-enter-active { transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease; will-change: transform, opacity; }
+.detail-leave-active { transition: transform 160ms ease, opacity 140ms ease; will-change: transform, opacity; }
+.detail-enter-from { opacity: 0; transform: translateX(18px); }
+.detail-leave-to { opacity: 0; transform: translateX(12px); }
 dialog { width: 480px; }
 form { display: grid; gap: 8px; padding: 20px; }
 form .row { justify-content: space-between; }
@@ -410,8 +458,33 @@ form button.primary { justify-self: end; }
 .tabs button { font: var(--type-nav); padding: 10px 8px; color: var(--text-secondary); border-radius: 0; }
 .tabs [aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); color: var(--text-accent); font-weight: var(--weight-emphasis); }
 @media (max-width: 1023px) {
-  nav { position: absolute; inset: 0 auto 0 0; z-index: 2; box-shadow: var(--raised); }
+  .nav-shell {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 2;
+    width: var(--sidebar);
+    flex: none;
+    box-shadow: var(--raised);
+    transform: translateX(0);
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+  }
+  .nav-shell.collapsed {
+    width: var(--sidebar);
+    opacity: 0;
+    transform: translateX(-100%);
+    pointer-events: none;
+  }
+  .nav-shell.collapsed .nav-inner { transform: none; }
   .split .queue { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-toggle,
+  .nav-shell,
+  .nav-inner,
+  .detail-enter-active,
+  .detail-leave-active {
+    transition: none !important;
+  }
 }
 @media (max-width: 600px) {
   .commands span, kbd { display: none; }
