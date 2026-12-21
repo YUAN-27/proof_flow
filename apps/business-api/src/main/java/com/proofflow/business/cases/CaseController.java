@@ -66,11 +66,12 @@ class CaseController {
     @GetMapping
     CasePage list(@RequestAttribute(ActorContext.REQUEST_ATTRIBUTE) ActorContext actor,
                   @RequestParam(required = false) Status status, @RequestParam(defaultValue = "") String q,
+                  @RequestParam(defaultValue = "false") boolean archived,
                   @RequestParam(defaultValue = "25") int limit, @RequestParam(defaultValue = "0") int offset) {
         if (limit < 1 || limit > 100 || offset < 0 || offset > 1_000_000 || q.length() > 200) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid queue filters or pagination");
         }
-        var matches = cases.list(actor, status, q.strip().toLowerCase(Locale.ROOT), limit + 1, offset);
+        var matches = cases.list(actor, status, q.strip().toLowerCase(Locale.ROOT), limit + 1, offset, archived);
         return new CasePage(matches.stream().limit(limit).map(CaseResponse::from).toList(), matches.size() > limit);
     }
 
@@ -107,6 +108,23 @@ class CaseController {
         return CaseResponse.from(cases.updateStatus(actor, caseId, version.longValue(), next));
     }
 
+    @PatchMapping("/{caseId}/archive")
+    CaseResponse updateArchived(
+        @RequestAttribute(ActorContext.REQUEST_ATTRIBUTE) ActorContext actor,
+        @PathVariable UUID caseId,
+        @RequestBody JsonNode body
+    ) {
+        JsonNode version = body.path("expectedVersion");
+        if (!version.isIntegralNumber() || !version.canConvertToLong() || version.longValue() < 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "expectedVersion must be a positive integer");
+        }
+        JsonNode archived = body.path("archived");
+        if (!archived.isBoolean()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "archived must be a boolean");
+        }
+        return CaseResponse.from(cases.setArchived(actor, caseId, version.longValue(), archived.booleanValue()));
+    }
+
     @ExceptionHandler(UpdateRejected.class)
     ProblemDetail rejectedUpdate(UpdateRejected rejected) {
         HttpStatus status = rejected.reason() == CaseService.UpdateFailure.NOT_FOUND
@@ -117,10 +135,11 @@ class CaseController {
     }
 
     record CaseResponse(UUID id, String title, Status status, long version,
-                        @JsonInclude(JsonInclude.Include.NON_NULL) String description) {
+                        @JsonInclude(JsonInclude.Include.NON_NULL) String description,
+                        @JsonInclude(JsonInclude.Include.NON_NULL) Instant archivedAt) {
         static CaseResponse from(CaseSnapshot snapshot) {
             return new CaseResponse(snapshot.id(), snapshot.title(), snapshot.status(), snapshot.version(),
-                snapshot.description());
+                snapshot.description(), snapshot.archivedAt());
         }
     }
 

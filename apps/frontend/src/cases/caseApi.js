@@ -53,10 +53,11 @@ export function readCase(token, id) {
   return request(`/${encodeURIComponent(id)}`, token)
 }
 
-export function listCases(credential, { status, query, limit, offset, signal }) {
+export function listCases(credential, { status, query, limit, offset, signal, archived = false }) {
   const params = new URLSearchParams({ q: query, offset })
   if (limit !== undefined) params.set('limit', limit)
   if (status) params.set('status', status)
+  if (archived) params.set('archived', 'true')
   return request(`?${params}`, credential, { signal })
 }
 
@@ -67,6 +68,12 @@ export function readCaseAudit(credential, id, signal) {
 export function updateCaseStatus(token, id, expectedVersion, status) {
   return request(`/${encodeURIComponent(id)}/status`, token, {
     method: 'PATCH', body: { expectedVersion, status },
+  })
+}
+
+export function setCaseArchived(token, id, expectedVersion, archived) {
+  return request(`/${encodeURIComponent(id)}/archive`, token, {
+    method: 'PATCH', body: { expectedVersion, archived },
   })
 }
 

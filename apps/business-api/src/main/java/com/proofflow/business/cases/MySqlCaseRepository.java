@@ -10,6 +10,7 @@ import com.proofflow.business.db.DbParams;
 import com.proofflow.business.db.DbRow;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -53,7 +54,7 @@ public final class MySqlCaseRepository implements CaseRepository {
         validateId(tenantId, "tenantId");
         try {
             return db.queryOne("""
-                SELECT title, status, version, description
+                SELECT title, status, version, description, archived_at
                 FROM case_records
                 WHERE tenant_id = :tenantId AND case_id = :caseId
                 """,
@@ -65,19 +66,21 @@ public final class MySqlCaseRepository implements CaseRepository {
     }
 
     @Override
-    public List<CaseSnapshot> list(String tenantId, Status status, String query, int limit, int offset) {
+    public List<CaseSnapshot> list(String tenantId, Status status, String query, int limit, int offset, boolean archived) {
         validateId(tenantId, "tenantId");
         try {
+            String archivedFilter = archived ? "c.archived_at IS NOT NULL" : "c.archived_at IS NULL";
             return db.queryList("""
-                SELECT c.case_id, c.title, c.status, c.version, c.description
+                SELECT c.case_id, c.title, c.status, c.version, c.description, c.archived_at
                 FROM case_records c
                 JOIN case_audit_entries a ON a.tenant_id = c.tenant_id AND a.case_id = c.case_id AND a.version = 1
                 WHERE c.tenant_id = :tenantId
+                  AND %s
                   AND (:status IS NULL OR c.status = :status)
                   AND (LOCATE(:query, LOWER(c.title)) > 0 OR LOCATE(:query, BIN_TO_UUID(c.case_id)) > 0)
                 ORDER BY a.occurred_at DESC, c.case_id DESC
                 LIMIT :limit OFFSET :offset
-                """,
+                """.formatted(archivedFilter),
                 DbParams.of("tenantId", tenantId)
                     .add("status", status == null ? null : status.name())
                     .add("query", query)
@@ -86,6 +89,28 @@ public final class MySqlCaseRepository implements CaseRepository {
                 row -> readSnapshot(row.uuidBytes("case_id"), tenantId, row));
         } catch (DatabaseAccessException error) {
             throw new IllegalStateException("Could not list cases", causeOf(error));
+        }
+    }
+
+    @Override
+    public boolean setArchived(String tenantId, UUID caseId, long expectedVersion, Instant archivedAt) {
+        validateId(tenantId, "tenantId");
+        try {
+            DbParams params = DbParams.of("tenantId", tenantId)
+                .uuidBytes("caseId", caseId)
+                .add("expectedVersion", expectedVersion);
+            if (archivedAt == null) {
+                return db.update("""
+                    UPDATE case_records SET archived_at = NULL
+                    WHERE tenant_id = :tenantId AND case_id = :caseId AND version = :expectedVersion
+                    """, params) == 1;
+            }
+            return db.update("""
+                UPDATE case_records SET archived_at = :archivedAt
+                WHERE tenant_id = :tenantId AND case_id = :caseId AND version = :expectedVersion
+                """, params.utcMicros("archivedAt", archivedAt)) == 1;
+        } catch (DatabaseAccessException error) {
+            throw new IllegalStateException("Could not update case archive state", causeOf(error));
         }
     }
 
@@ -153,7 +178,8 @@ public final class MySqlCaseRepository implements CaseRepository {
             row.string("title"),
             Status.valueOf(row.string("status")),
             row.longValue("version"),
-            row.nullableString("description")
+            row.nullableString("description"),
+            row.nullableUtcInstant("archived_at")
         );
     }
 

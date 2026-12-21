@@ -80,12 +80,17 @@ public final class DbRow {
     }
 
     public Instant utcInstant(String column) {
+        Instant value = nullableUtcInstant(column);
+        if (value == null) {
+            throw new DatabaseAccessException("Unexpected NULL in column " + column, null);
+        }
+        return value;
+    }
+
+    public Instant nullableUtcInstant(String column) {
         try {
             LocalDateTime value = rows.getObject(column, LocalDateTime.class);
-            if (value == null) {
-                throw new DatabaseAccessException("Unexpected NULL in column " + column, null);
-            }
-            return value.toInstant(ZoneOffset.UTC);
+            return value == null ? null : value.toInstant(ZoneOffset.UTC);
         } catch (SQLException error) {
             throw new DatabaseAccessException("Could not read column " + column, error);
         }
