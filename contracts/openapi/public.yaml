@@ -25,6 +25,14 @@ paths:
     x-internal: true
     parameters:
       - $ref: '#/components/parameters/AgentToolRunId'
+      - name: X-Job-Id
+        in: header
+        required: true
+        schema: {type: string, format: uuid}
+      - name: X-Job-Version
+        in: header
+        required: true
+        schema: {type: integer, format: int64, minimum: 1}
     get:
       operationId: agentGetCase
       summary: Read the case assigned to this run
@@ -51,6 +59,14 @@ paths:
     x-internal: true
     parameters:
       - $ref: '#/components/parameters/AgentToolRunId'
+      - name: X-Job-Id
+        in: header
+        required: true
+        schema: {type: string, format: uuid}
+      - name: X-Job-Version
+        in: header
+        required: true
+        schema: {type: integer, format: int64, minimum: 1}
     get:
       operationId: agentListEvidence
       summary: List readable evidence versions in the run's pinned snapshot
@@ -80,6 +96,14 @@ paths:
     x-internal: true
     parameters:
       - $ref: '#/components/parameters/AgentToolRunId'
+      - name: X-Job-Id
+        in: header
+        required: true
+        schema: {type: string, format: uuid}
+      - name: X-Job-Version
+        in: header
+        required: true
+        schema: {type: integer, format: int64, minimum: 1}
       - name: evidenceId
         in: path
         required: true
@@ -605,6 +629,32 @@ paths:
           description: The case or attachment does not exist in the authenticated tenant, or evidence endpoints are disabled
         '503':
           description: Evidence metadata or file storage is unavailable
+  /api/v1/cases/{caseId}/evidence-extractions:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    get:
+      operationId: listEvidenceExtractions
+      summary: List OCR extraction states for attachments belonging to a case
+      security:
+        - staffSession: []
+        - caseBearer: []
+      responses:
+        '200':
+          description: Current extraction job state per attachment
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EvidenceExtractionStatus'
+        '400':
+          description: Invalid case identifier
+        '401':
+          $ref: '#/components/responses/CaseUnauthorized'
+        '404':
+          description: The case does not exist in the authenticated tenant
+        '503':
+          description: Evidence or job storage is unavailable
   /api/v1/cases/{caseId}/investigation-runs:
     parameters:
       - $ref: '#/components/parameters/CaseId'
@@ -670,6 +720,15 @@ paths:
           $ref: '#/components/responses/InvestigationForbidden'
         '404':
           $ref: '#/components/responses/InvestigationNotFound'
+        '409':
+          description: One or more evidence extraction jobs for this case are still pending
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/InvestigationProblem'
+                  - properties:
+                      code: {const: EXTRACTION_PENDING}
         '503':
           $ref: '#/components/responses/InvestigationUnavailable'
   /api/v1/cases/{caseId}/investigation-runs/{runId}:
@@ -1166,11 +1225,21 @@ components:
             - CASE_NOT_FOUND
             - RUN_NOT_FOUND
             - REPORT_NOT_READY
+            - EXTRACTION_PENDING
             - VERSION_CONFLICT
             - REVIEW_ALREADY_DECIDED
             - STORAGE_UNAVAILABLE
         title: {type: string}
         detail: {type: string}
+    EvidenceExtractionStatus:
+      type: object
+      additionalProperties: false
+      required: [evidenceId, state]
+      properties:
+        evidenceId: {type: string, format: uuid}
+        state:
+          type: string
+          enum: [QUEUED, RUNNING, SUCCEEDED, FAILED]
     CsrfToken:
       type: object
       additionalProperties: false
