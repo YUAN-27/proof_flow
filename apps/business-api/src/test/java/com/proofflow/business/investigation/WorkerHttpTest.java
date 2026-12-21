@@ -96,7 +96,16 @@ class WorkerHttpTest {
         var read = HttpRequest.newBuilder(URI.create(url() + "/internal/v1/investigation-runs/" + run.id() + "/case"))
             .header("Authorization", "Bearer " + TOKEN).header("X-Job-Id", lease.jobId().toString())
             .header("X-Job-Version", String.valueOf(lease.jobVersion())).build();
-        assertThat(client.send(read, handler).statusCode()).isEqualTo(200);
+        var caseResponse = client.send(read, handler);
+        assertThat(caseResponse.statusCode()).isEqualTo(200);
+        assertThat(caseResponse.body()).doesNotContain("\"description\"");
+        var invalidRevision = HttpRequest.newBuilder(URI.create(url() + "/internal/v1/investigation-runs/"
+                + run.id() + "/evidence/" + UUID.randomUUID() + "/versions/0"))
+            .header("Authorization", "Bearer " + TOKEN).header("X-Job-Id", lease.jobId().toString())
+            .header("X-Job-Version", String.valueOf(lease.jobVersion())).build();
+        assertThat(client.send(invalidRevision, handler).statusCode()).isEqualTo(400);
+        var unmappedInternal = HttpRequest.newBuilder(URI.create(url() + "/internal/v1/unmapped")).build();
+        assertThat(client.send(unmappedInternal, handler).statusCode()).isEqualTo(401);
         var trace = new InvestigationStore.Trace("RULES", 1, 0, 0, List.of());
         var progress = new InvestigationWorkerController.Progress(lease.jobVersion(), run.id(), trace);
         var update = HttpRequest.newBuilder(URI.create(url() + "/internal/v1/investigation-jobs/"

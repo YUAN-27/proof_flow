@@ -45,7 +45,6 @@ public final class MySqlJobStore implements JobStore {
             return transaction.queryOne(SELECT_JOB + """
                 WHERE tenant_id = :tenant AND case_id = :caseId
                   AND kind = :kind AND idempotency_key = :requestKey
-                FOR UPDATE
                 """, DbParams.of("tenant", submission.tenantId())
                 .uuidBytes("caseId", submission.caseId())
                 .add("kind", submission.kind().name())

@@ -16,8 +16,7 @@ public class InvestigationWorkerSecurity {
     @Order(2)
     SecurityFilterChain workerSecurity(HttpSecurity http,
             @Value("${PROOFFLOW_WORKER_TOKEN:}") String token) throws Exception {
-        return http.securityMatcher("/internal/v1/investigation-jobs/**", "/internal/v1/investigation-runs/**",
-                "/internal/v1/ocr-jobs/**")
+        return http.securityMatcher("/internal/v1/**")
             .csrf(AbstractHttpConfigurer::disable)
             .requestCache(AbstractHttpConfigurer::disable)
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

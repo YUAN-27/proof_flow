@@ -1,8 +1,10 @@
 package com.proofflow.business.investigation;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.proofflow.business.cases.CaseRepository;
 import com.proofflow.business.cases.CaseService;
+import com.proofflow.business.db.DatabaseAccessException;
 import com.proofflow.business.evidence.EvidenceVersionStore;
 import com.proofflow.business.investigation.InvestigationJobService.Lease;
 import org.springframework.beans.factory.annotation.Value;
@@ -50,10 +52,11 @@ final class InvestigationWorkerController {
 
     @PostMapping("/investigation-jobs/{jobId}/renew")
     ResponseEntity<Void> renew(@PathVariable UUID jobId, @RequestBody Renewal body) {
+        String workerTenant = tenant();
         if (body.jobVersion() < 1 || body.runId() == null) {
             return ResponseEntity.badRequest().build();
         }
-        boolean renewed = jobs.renew(tenant(), jobId, body.jobVersion(), body.runId(), Instant.now(), LEASE);
+        boolean renewed = jobs.renew(workerTenant, jobId, body.jobVersion(), body.runId(), Instant.now(), LEASE);
         return ResponseEntity.status(renewed ? HttpStatus.NO_CONTENT : HttpStatus.CONFLICT).build();
     }
 
@@ -61,10 +64,11 @@ final class InvestigationWorkerController {
 
     @PostMapping("/investigation-jobs/{jobId}/progress")
     ResponseEntity<Void> progress(@PathVariable UUID jobId, @RequestBody Progress body) {
+        String workerTenant = tenant();
         if (body.jobVersion() < 1 || body.runId() == null || body.trace() == null) {
             return ResponseEntity.badRequest().build();
         }
-        boolean accepted = jobs.progress(tenant(), jobId, body.jobVersion(), body.runId(), body.trace(), Instant.now());
+        boolean accepted = jobs.progress(workerTenant, jobId, body.jobVersion(), body.runId(), body.trace(), Instant.now());
         return ResponseEntity.status(accepted ? HttpStatus.NO_CONTENT : HttpStatus.CONFLICT).build();
     }
 
@@ -73,14 +77,15 @@ final class InvestigationWorkerController {
 
     @PostMapping("/investigation-jobs/{jobId}/complete")
     ResponseEntity<Void> complete(@PathVariable UUID jobId, @RequestBody Completion body) {
+        String workerTenant = tenant();
         var report = body.report();
         if (body.jobVersion() < 1 || body.runId() == null || (report == null) == (body.errorCode() == null)
                 || (report != null && !report.runId().equals(body.runId()))) {
             return ResponseEntity.badRequest().build();
         }
         boolean accepted = report == null
-            ? jobs.fail(tenant(), jobId, body.jobVersion(), body.runId(), body.errorCode(), Instant.now())
-            : jobs.publish(tenant(), jobId, body.jobVersion(), report, Instant.now());
+            ? jobs.fail(workerTenant, jobId, body.jobVersion(), body.runId(), body.errorCode(), Instant.now())
+            : jobs.publish(workerTenant, jobId, body.jobVersion(), report, Instant.now());
         return ResponseEntity.status(accepted ? HttpStatus.NO_CONTENT : HttpStatus.CONFLICT).build();
     }
 
@@ -88,12 +93,17 @@ final class InvestigationWorkerController {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     void invalidReport() {}
 
+    @ExceptionHandler(DatabaseAccessException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    void storageUnavailable() {}
+
     private Lease active(UUID runId, UUID jobId, long version) {
         return jobs.active(tenant(), jobId, version, runId, Instant.now())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
     }
 
-    record CaseView(UUID id, String title, CaseService.Status status, long version, String description) {}
+    record CaseView(UUID id, String title, CaseService.Status status, long version,
+                    @JsonInclude(JsonInclude.Include.NON_NULL) String description) {}
     record CaseResult(@JsonProperty("case") CaseView snapshot, long evidenceSetVersion) {}
     record Item(UUID evidenceId, long version, UUID evidenceVersionId, String filename) {
         static Item from(EvidenceVersionStore.Reference ref) {
@@ -123,6 +133,9 @@ final class InvestigationWorkerController {
     @GetMapping("/investigation-runs/{runId}/evidence/{evidenceId}/versions/{revision}")
     Reading read(@PathVariable UUID runId, @PathVariable UUID evidenceId, @PathVariable long revision,
                  @RequestHeader("X-Job-Id") UUID jobId, @RequestHeader("X-Job-Version") long version) {
+        if (revision < 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
         var lease = active(runId, jobId, version);
         return evidence.listAt(tenant, lease.caseId(), lease.evidenceSetVersion()).stream()
             .filter(ref -> ref.evidenceId().equals(evidenceId) && ref.version() == revision)
