@@ -2,6 +2,7 @@ package com.proofflow.business.evidence;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.proofflow.business.cases.CaseService;
+import com.proofflow.business.db.DatabaseAccessException;
 import com.proofflow.business.identity.ActorContext;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -58,16 +59,32 @@ final class OcrController {
 
     @PostMapping(JOBS + "/{jobId}/complete")
     ResponseEntity<Void> complete(@PathVariable UUID jobId, @RequestBody JsonNode body) {
+        String tenantId = workerTenant();
         var version = body.path("jobVersion");
         var text = body.path("text");
         if (!body.isObject() || body.size() != 3 || !version.isIntegralNumber() || !version.canConvertToLong()
-                || version.longValue() < 1 || !jobId.toString().equals(body.path("evidenceVersionId").textValue())
+                || version.longValue() < 1 || !matchesUuid(jobId, body.path("evidenceVersionId").textValue())
                 || !(text.isNull() || (text.isTextual() && !text.textValue().isBlank()
                     && text.textValue().getBytes(StandardCharsets.UTF_8).length <= 512_000))) {
             return ResponseEntity.badRequest().build();
         }
-        boolean accepted = queue.complete(workerTenant(), jobId, version.longValue(), text.textValue());
+        boolean accepted = queue.complete(tenantId, jobId, version.longValue(), text.textValue());
         return ResponseEntity.status(accepted ? HttpStatus.NO_CONTENT : HttpStatus.CONFLICT).build();
+    }
+
+    @ExceptionHandler({DatabaseAccessException.class, EvidenceStorageException.class})
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    void storageUnavailable() {}
+
+    private static boolean matchesUuid(UUID expected, String candidate) {
+        if (candidate == null) {
+            return false;
+        }
+        try {
+            return expected.equals(UUID.fromString(candidate));
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
     }
 
     @GetMapping("/api/v1/cases/{caseId}/evidence-extractions")
