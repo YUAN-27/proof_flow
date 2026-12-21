@@ -149,6 +149,16 @@ class OcrPipelineTest {
         }
         var statuses = send(request(path + "/evidence-extractions", STAFF), 200);
         assertThat(statuses.toString()).contains("SUCCEEDED", "FAILED");
+        for (var status : statuses) {
+            var extractionPath = path + "/evidence/" + status.get("evidenceId").asText() + "/extraction";
+            if ("SUCCEEDED".equals(status.get("state").asText())) {
+                var extraction = send(request(extractionPath, STAFF), 200);
+                assertThat(extraction.get("text").asText()).isEqualTo("订单序列号为 ZX802");
+                assertThat(extraction.get("version").asLong()).isEqualTo(1);
+            } else {
+                send(request(extractionPath, STAFF), 404);
+            }
+        }
         var claim = send(request("/internal/v1/investigation-jobs/claim", WORKER).POST(BodyPublishers.noBody()), 200);
         assertThat(claim.get("evidenceSetVersion").asLong()).isEqualTo(1);
     }
