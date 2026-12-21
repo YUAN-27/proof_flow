@@ -2,7 +2,8 @@
 defineOptions({ name: 'WorkspaceIcon' })
 defineProps({ name: { type: String, required: true } })
 const paths = {
-  sidebar: 'M3 4h18v16H3z M10 4v16',
+  sidebar: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M9 4v16',
+  'sidebar-open': 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
   add: 'M12 5v14M5 12h14',
   events: 'M3 5h18v14H3z M3 13h5l2 3h4l2-3h5',
@@ -19,6 +20,7 @@ const paths = {
 <template>
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <rect v-if="name === 'sidebar-open'" x="3.5" y="4.5" width="5.5" height="15" rx="1.2" fill="currentColor" stroke="none" />
     <path :d="paths[name]" />
   </svg>
 </template>
