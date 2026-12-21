@@ -9,7 +9,7 @@ import StatusMark from '../ui/StatusMark.vue'
 import { toggleTheme } from '../ui/theme.js'
 import CaseQueue from './CaseQueue.vue'
 import AnalysisPanel from '../runs/AnalysisPanel.vue'
-import { createCase, listCases, readCase, updateCaseStatus } from './caseApi.js'
+import { createCase, listCases, readCase, setCaseArchived, updateCaseStatus } from './caseApi.js'
 
 const props = defineProps({ staffCredential: { type: Object, default: null } })
 
@@ -80,6 +80,7 @@ const ready = computed(() => Boolean(credential.value) && !pending.value && !blo
 const state = computed(() => selected.value ? states[selected.value.status] : null)
 
 const status = ref('OPEN')
+const showArchived = ref(false)
 const narrow = window.matchMedia('(max-width: 1023px)')
 const navOpen = ref(!narrow.matches)
 function syncNavigation() {
@@ -89,7 +90,11 @@ narrow.addEventListener('change', syncNavigation)
 onUnmounted(() => narrow.removeEventListener('change', syncNavigation))
 const palette = ref(null)
 const createDialog = ref(null)
-const filters = [{ key: '', label: '全部事件' }, ...Object.entries(states).map(([key, item]) => ({ key, label: item.label }))]
+const filters = [
+  { key: '', label: '全部事件' },
+  ...Object.entries(states).map(([key, item]) => ({ key, label: item.label })),
+  { key: 'ARCHIVED', label: '已归档' },
+]
 function collapseMobile() {
   if (narrow.matches) navOpen.value = false
 }
@@ -100,7 +105,13 @@ function back() {
   nextTick(() => queue.value?.focusSelection(previousId))
 }
 function filter(key) {
-  status.value = key
+  if (key === 'ARCHIVED') {
+    showArchived.value = true
+    status.value = ''
+  } else {
+    showArchived.value = false
+    status.value = key
+  }
   collapseMobile()
   back()
 }
@@ -236,6 +247,17 @@ function advanceCase() {
     notice.value = { text: '状态已更新。' }
   })
 }
+
+function toggleArchive() {
+  if (!selected.value || requiresRefresh.value) return
+  const { id, version, archivedAt } = selected.value
+  const nextArchived = !archivedAt
+  return run('toggleArchive', async (credential) => {
+    displayCase(await setCaseArchived(credential, id, version, nextArchived))
+    queueRevision.value++
+    notice.value = { text: nextArchived ? '工单已归档。' : '工单已取消归档。' }
+  })
+}
 </script>
 
 <template>
@@ -278,14 +300,15 @@ function advanceCase() {
     <div class="workspace-grid" :class="{ split: selected }">
       <nav v-show="navOpen" aria-label="事件视图">
         <p class="muted">工作区</p>
-        <button v-for="item in filters" :key="item.key" class="row ghost" :aria-current="status === item.key ? 'page' : undefined"
+        <button v-for="item in filters" :key="item.key" class="row ghost"
+          :aria-current="(item.key === 'ARCHIVED' ? showArchived : (!showArchived && status === item.key)) ? 'page' : undefined"
           :disabled="!ready" @click="filter(item.key)">
-          <StatusMark v-if="item.key" :status="item.key" /><Icon v-else name="events" />{{ item.label }}
+          <StatusMark v-if="item.key && item.key !== 'ARCHIVED'" :status="item.key" /><Icon v-else name="events" />{{ item.label }}
         </button>
       </nav>
       <CaseQueue ref="queue" v-model:status="status" class="queue"
         :credential="credential" :states="states" :selected-id="selected?.id" :revision="queueRevision"
-        :disabled="pending || blocked" @select="loadCase($event, true)" />
+        :archived="showArchived" :disabled="pending || blocked" @select="loadCase($event, true)" />
       <section v-if="selected" class="panel detail" aria-labelledby="case-detail-title" :aria-busy="pending">
         <div class="detail-heading row">
           <button class="ghost row" :disabled="pending || blocked" @click="back"><Icon name="back" />返回队列</button>
@@ -298,8 +321,11 @@ function advanceCase() {
           <StatusMark :status="selected.status" />{{ state?.label || selected.status }}
           <small>版本 {{ selected.version }}</small>
           <small v-if="state?.next === 'CLOSED'">关闭后不可重新打开</small>
-          <button v-if="state?.action" class="primary" :disabled="!ready || requiresRefresh" @click="advanceCase">
+          <button v-if="state?.action && !selected.archivedAt" class="primary" :disabled="!ready || requiresRefresh" @click="advanceCase">
             {{ action === 'advanceCase' ? '正在更新…' : state.action }}
+          </button>
+          <button v-if="!credential.demo" type="button" class="ghost" :disabled="!ready || requiresRefresh" @click="toggleArchive">
+            {{ action === 'toggleArchive' ? '处理中…' : (selected.archivedAt ? '取消归档' : '归档') }}
           </button>
         </div>
         <div class="tabs row" role="group" aria-label="事件详情视图">

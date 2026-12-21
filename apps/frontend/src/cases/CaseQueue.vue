@@ -9,6 +9,7 @@ const props = defineProps({
   states: { type: Object, required: true },
   selectedId: { type: String, default: null },
   revision: { type: Number, required: true },
+  archived: Boolean,
   disabled: Boolean,
 })
 defineEmits(['select'])
@@ -56,7 +57,7 @@ function clearFilters() {
   search()
 }
 
-watch([() => props.credential, status, query, offset, () => props.revision, refresh], async (_, __, onCleanup) => {
+watch([() => props.credential, status, () => props.archived, query, offset, () => props.revision, refresh], async (_, __, onCleanup) => {
   const request = new AbortController()
   onCleanup(() => request.abort())
   items.value = []
@@ -65,7 +66,8 @@ watch([() => props.credential, status, query, offset, () => props.revision, refr
   pending.value = true
   try {
     const page = await listCases(props.credential, {
-      status: status.value, query: query.value, limit: pageSize, offset: offset.value, signal: request.signal,
+      status: status.value, query: query.value, limit: pageSize, offset: offset.value,
+      archived: props.archived, signal: request.signal,
     })
     if (request.signal.aborted) return
     if (!page.items.length && offset.value) {
@@ -85,7 +87,7 @@ watch([() => props.credential, status, query, offset, () => props.revision, refr
 <template>
   <section ref="queueRoot" class="workspace-type" aria-labelledby="queue-title">
     <div class="row heading">
-      <h3 id="queue-title" tabindex="-1">{{ states[status]?.label || '全部事件' }}</h3>
+      <h3 id="queue-title" tabindex="-1">{{ props.archived ? '已归档' : (states[status]?.label || '全部事件') }}</h3>
       <small>{{ items.length }}{{ hasMore ? '+' : '' }}</small>
       <button class="ghost row" aria-label="刷新队列" :disabled="pending" @click="refresh++"><Icon name="refresh" /></button>
     </div>

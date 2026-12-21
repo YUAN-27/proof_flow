@@ -57,6 +57,32 @@ public class CaseService {
         return repository.list(actor.tenantId(), status, query, limit, offset);
     }
 
+    public List<CaseSnapshot> list(ActorContext actor, Status status, String query, int limit, int offset, boolean archived) {
+        return repository.list(actor.tenantId(), status, query, limit, offset, archived);
+    }
+
+    public CaseSnapshot setArchived(ActorContext actor, UUID caseId, long expectedVersion, boolean archived) {
+        String tenantId = Objects.requireNonNull(actor, "actor").tenantId();
+        Objects.requireNonNull(caseId, "caseId");
+        if (expectedVersion < 1) {
+            throw new IllegalArgumentException("expectedVersion must be positive");
+        }
+
+        CaseSnapshot current = repository.find(tenantId, caseId)
+            .orElseThrow(() -> new UpdateRejected(UpdateFailure.NOT_FOUND));
+        if (current.version() != expectedVersion) {
+            throw new UpdateRejected(UpdateFailure.VERSION_CONFLICT);
+        }
+        Instant archivedAt = archived ? (current.archivedAt() != null ? current.archivedAt() : clock.instant()) : null;
+        if (!repository.setArchived(tenantId, caseId, expectedVersion, archivedAt)) {
+            throw new UpdateRejected(UpdateFailure.VERSION_CONFLICT);
+        }
+        return new CaseSnapshot(
+            current.id(), current.tenantId(), current.title(), current.status(),
+            current.version(), current.description(), archivedAt
+        );
+    }
+
     public CaseSnapshot updateStatus(
         ActorContext actor, UUID caseId, long expectedVersion, Status nextStatus
     ) {
@@ -77,7 +103,8 @@ public class CaseService {
         }
 
         CaseSnapshot updated = new CaseSnapshot(
-            current.id(), current.tenantId(), current.title(), nextStatus, current.version() + 1, current.description()
+            current.id(), current.tenantId(), current.title(), nextStatus, current.version() + 1,
+            current.description(), current.archivedAt()
         );
         AuditEntry entry = auditEntry(actor, updated, Operation.STATUS_UPDATED, current.status());
         if (!repository.updateIfVersionMatches(expectedVersion, updated, entry)) {
@@ -132,9 +159,14 @@ public class CaseService {
         }
     }
 
-    public record CaseSnapshot(UUID id, String tenantId, String title, Status status, long version, String description) {
+    public record CaseSnapshot(UUID id, String tenantId, String title, Status status, long version,
+                               String description, Instant archivedAt) {
+        public CaseSnapshot(UUID id, String tenantId, String title, Status status, long version, String description) {
+            this(id, tenantId, title, status, version, description, null);
+        }
+
         public CaseSnapshot(UUID id, String tenantId, String title, Status status, long version) {
-            this(id, tenantId, title, status, version, null);
+            this(id, tenantId, title, status, version, null, null);
         }
     }
 

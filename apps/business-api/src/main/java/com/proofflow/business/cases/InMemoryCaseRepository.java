@@ -5,6 +5,7 @@ import com.proofflow.business.cases.CaseService.CaseSnapshot;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -34,15 +35,29 @@ class InMemoryCaseRepository implements CaseRepository {
     }
 
     @Override
-    public synchronized List<CaseSnapshot> list(String tenantId, CaseService.Status status, String query, int limit, int offset) {
+    public synchronized List<CaseSnapshot> list(String tenantId, CaseService.Status status, String query, int limit, int offset, boolean archived) {
         return cases.values().stream()
             .filter(history -> history.snapshot().tenantId().equals(tenantId))
+            .filter(history -> (history.snapshot().archivedAt() != null) == archived)
             .filter(history -> status == null || history.snapshot().status() == status)
             .filter(history -> history.snapshot().title().toLowerCase(Locale.ROOT).contains(query)
                 || history.snapshot().id().toString().contains(query))
             .sorted(Comparator.comparing((CaseHistory history) -> history.audit().getFirst().occurredAt())
                 .thenComparing(history -> history.snapshot().id().toString()).reversed())
             .skip(offset).limit(limit).map(CaseHistory::snapshot).toList();
+    }
+
+    @Override
+    public synchronized boolean setArchived(String tenantId, UUID caseId, long expectedVersion, Instant archivedAt) {
+        CaseKey key = new CaseKey(tenantId, caseId);
+        CaseHistory current = cases.get(key);
+        if (current == null || current.snapshot().version() != expectedVersion) {
+            return false;
+        }
+        CaseSnapshot s = current.snapshot();
+        CaseSnapshot updated = new CaseSnapshot(s.id(), s.tenantId(), s.title(), s.status(), s.version(), s.description(), archivedAt);
+        cases.put(key, new CaseHistory(updated, current.audit()));
+        return true;
     }
 
     @Override

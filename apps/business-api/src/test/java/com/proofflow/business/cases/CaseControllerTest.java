@@ -162,6 +162,45 @@ class CaseControllerTest {
             .andExpect(jsonPath("$.code").value("INVALID_STATUS_TRANSITION"));
     }
 
+    @Test
+    void archivesAndRestoresCaseWhileSeparatingItFromActiveQueue() throws Exception {
+        String id = createCase();
+        mvc.perform(patch(CASES + "/{caseId}/archive", id).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                    {"expectedVersion":1,"archived":true}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.archivedAt").exists());
+
+        mvc.perform(get(CASES).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION).param("q", id))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items").isEmpty());
+
+        mvc.perform(get(CASES).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION)
+                .param("q", id).param("archived", "true"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].id").value(id))
+            .andExpect(jsonPath("$.items[0].archivedAt").exists());
+
+        mvc.perform(patch(CASES + "/{caseId}/archive", id).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                    {"expectedVersion":99,"archived":false}
+                    """))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+
+        mvc.perform(patch(CASES + "/{caseId}/archive", id).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                    {"expectedVersion":1,"archived":false}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.archivedAt").doesNotExist());
+
+        mvc.perform(get(CASES).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION).param("q", id))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].id").value(id));
+    }
+
     private String createCase() throws Exception {
         var response = mvc.perform(post(CASES).header(HttpHeaders.AUTHORIZATION, AUTHORIZATION)
                 .contentType(MediaType.APPLICATION_JSON).content("""

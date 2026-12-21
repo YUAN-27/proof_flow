@@ -3,6 +3,7 @@ package com.proofflow.business.cases;
 import com.proofflow.business.cases.CaseService.AuditEntry;
 import com.proofflow.business.cases.CaseService.CaseSnapshot;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,8 +19,16 @@ public interface CaseRepository {
 
     Optional<CaseSnapshot> find(String tenantId, UUID caseId);
 
-    /** Lists matching cases in descending creation time and case ID order. */
-    List<CaseSnapshot> list(String tenantId, CaseService.Status status, String query, int limit, int offset);
+    /** Lists matching non-archived cases in descending creation time and case ID order. */
+    default List<CaseSnapshot> list(String tenantId, CaseService.Status status, String query, int limit, int offset) {
+        return list(tenantId, status, query, limit, offset, false);
+    }
+
+    /** Lists matching cases filtered by archive state in descending creation time and case ID order. */
+    List<CaseSnapshot> list(String tenantId, CaseService.Status status, String query, int limit, int offset, boolean archived);
+
+    /** Sets or clears archived_at if the case exists at the expected version. */
+    boolean setArchived(String tenantId, UUID caseId, long expectedVersion, Instant archivedAt);
 
     /**
      * Replaces the snapshot and appends its audit atomically if the case exists at the expected version.
