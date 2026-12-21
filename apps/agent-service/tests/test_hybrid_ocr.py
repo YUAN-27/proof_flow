@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from proofflow_agent.adapters.composite_ocr import CompositeOcr
+from proofflow_agent.adapters.composite_ocr import CompositeOcr, RoutedOcr
 from proofflow_agent.adapters.ocr import OcrResult, OcrUnavailableError
 from proofflow_agent.adapters.rapid_ocr import RapidOcr
 from proofflow_agent.adapters.vision_ocr import VisionOcr
@@ -136,6 +136,48 @@ def test_default_adapter_selects_vision_fallback(monkeypatch: pytest.MonkeyPatch
     adapter = default_adapter()
     assert isinstance(adapter, CompositeOcr)
 
+    monkeypatch.setenv("PROOFFLOW_OCR_FALLBACK", "vision-by-type")
+    routed = default_adapter()
+    assert isinstance(routed, RoutedOcr)
+
     monkeypatch.setenv("PROOFFLOW_OCR_FALLBACK", "unknown")
     with pytest.raises(ValueError):
         default_adapter()
+
+
+def test_routed_ocr_prefers_vision_for_jpeg_and_local_for_png_pdf() -> None:
+    calls: list[tuple[str, str]] = []
+
+    class FakeLocal:
+        def extract(self, content: bytes, *, media_type: str) -> OcrResult:
+            calls.append(("local", media_type))
+            return OcrResult("LOCAL_TEXT")
+
+    class FakeVision:
+        def __init__(self, fail: bool = False) -> None:
+            self._fail = fail
+
+        def extract(self, content: bytes, *, media_type: str) -> OcrResult:
+            calls.append(("vision", media_type))
+            if self._fail:
+                raise OcrUnavailableError("down")
+            return OcrResult("VISION_TEXT")
+
+    routed = RoutedOcr(
+        default=CompositeOcr(FakeLocal(), FakeVision()),
+        routes={"image/jpeg": CompositeOcr(FakeVision(), FakeLocal())},
+    )
+    assert routed.extract(b"jpg", media_type="image/jpeg").text == "VISION_TEXT"
+    assert routed.extract(b"png", media_type="image/png").text == "LOCAL_TEXT"
+    assert routed.extract(b"pdf", media_type="application/pdf").text == "LOCAL_TEXT"
+    assert calls == [
+        ("vision", "image/jpeg"),
+        ("local", "image/png"),
+        ("local", "application/pdf"),
+    ]
+
+    degraded = RoutedOcr(
+        default=CompositeOcr(FakeLocal(), FakeVision(fail=True)),
+        routes={"image/jpeg": CompositeOcr(FakeVision(fail=True), FakeLocal())},
+    )
+    assert degraded.extract(b"jpg", media_type="image/jpeg").text == "LOCAL_TEXT"

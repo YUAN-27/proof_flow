@@ -9,7 +9,7 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
-from proofflow_agent.adapters.composite_ocr import CompositeOcr
+from proofflow_agent.adapters.composite_ocr import CompositeOcr, RoutedOcr
 from proofflow_agent.adapters.ocr import OcrAdapter, OcrResult
 from proofflow_agent.adapters.rapid_ocr import RapidOcr
 from proofflow_agent.adapters.tesseract_ocr import TesseractOcr
@@ -95,6 +95,12 @@ def default_adapter() -> OcrAdapter:
         return primary
     if fallback == "vision" and not isinstance(primary, VisionOcr):
         return CompositeOcr(primary, VisionOcr())
+    if fallback == "vision-by-type" and not isinstance(primary, VisionOcr):
+        vision = VisionOcr()
+        return RoutedOcr(
+            default=CompositeOcr(primary, vision),
+            routes={"image/jpeg": CompositeOcr(vision, primary)},
+        )
     raise ValueError(f"Unsupported PROOFFLOW_OCR_FALLBACK: {fallback}")
 
 
