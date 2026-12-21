@@ -49,7 +49,8 @@
   --speed: 140ms;
   --sidebar: 244px;
 }
-:root[data-theme=dark] {
+:root[data-theme=dark],
+[data-theme=dark] {
   color-scheme: dark;
   --text-tertiary: #888e9c;
   --text-placeholder: #7d8391;
