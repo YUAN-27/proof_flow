@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -23,13 +24,15 @@ final class OcrController {
     private static final String JOBS = "/internal/v1/ocr-jobs";
     private final OcrJobs queue;
     private final EvidenceRepository evidence;
+    private final EvidenceVersionStore versions;
     private final CaseService cases;
     private final String tenant;
 
-    OcrController(OcrJobs queue, EvidenceRepository evidence, CaseService cases,
+    OcrController(OcrJobs queue, EvidenceRepository evidence, EvidenceVersionStore versions, CaseService cases,
                   @Value("${PROOFFLOW_WORKER_TENANT:}") String tenant) {
         this.queue = queue;
         this.evidence = evidence;
+        this.versions = versions;
         this.cases = cases;
         this.tenant = tenant.strip();
     }
@@ -87,10 +90,24 @@ final class OcrController {
         }
     }
 
+    record ExtractionView(UUID caseId, UUID evidenceId, long version, String filename,
+                          Instant extractedAt, String text) {}
+
     @GetMapping("/api/v1/cases/{caseId}/evidence-extractions")
     List<OcrJobs.Status> statuses(@RequestAttribute(ActorContext.REQUEST_ATTRIBUTE) ActorContext actor,
                                   @PathVariable UUID caseId) {
         if (cases.find(actor, caseId).isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         return queue.statuses(actor.tenantId(), caseId);
+    }
+
+    @GetMapping("/api/v1/cases/{caseId}/evidence/{evidenceId}/extraction")
+    ResponseEntity<ExtractionView> extraction(@RequestAttribute(ActorContext.REQUEST_ATTRIBUTE) ActorContext actor,
+                                              @PathVariable UUID caseId, @PathVariable UUID evidenceId) {
+        if (cases.find(actor, caseId).isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var version = versions.findLatest(actor.tenantId(), caseId, evidenceId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ExtractionView(
+            caseId, evidenceId, version.reference().version(), version.reference().filename(),
+            version.extractedAt(), version.text()));
     }
 }

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import EvidenceImage from './EvidenceImage.vue'
-import { downloadEvidence, listEvidence, listExtractions, uploadEvidence } from './caseApi.js'
+import { downloadEvidence, listEvidence, listExtractions, readLatestExtraction, uploadEvidence } from './caseApi.js'
 import { imageTypes, maxFileBytes, uploadErrorMessages, validateFile } from './evidenceRules.js'
 import { startExtractionPolling } from './extractionPoll.js'
 import { runUploadQueue } from './uploadQueue.js'
@@ -43,8 +43,46 @@ const emit = defineEmits(['extractions', 'uploaded'])
 const previews = new Map()
 const states = ref(new Map())
 const statusError = ref(false)
+const extractionDialog = ref(null)
+const extractionTarget = ref(null)
+const extractionData = ref(null)
+const extractionError = ref('')
+const extractionLoading = ref(false)
+let extractionAbort = null
+const extractionDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
 const labels = {
-  QUEUED: '等待识别', RUNNING: '正在识别', SUCCEEDED: '已提取文字', FAILED: '无法识别，请核对原件',
+  QUEUED: '等待识别', RUNNING: '正在识别', SUCCEEDED: '已提取文字', FAILED: '无法自动识别，请核对原件',
+}
+
+async function openExtraction(entry) {
+  extractionAbort?.abort()
+  extractionAbort = new AbortController()
+  extractionTarget.value = entry
+  extractionData.value = null
+  extractionError.value = ''
+  extractionLoading.value = true
+  extractionDialog.value?.showModal()
+  try {
+    const result = await readLatestExtraction(props.credential, props.caseId, entry.id, extractionAbort.signal)
+    if (extractionAbort.signal.aborted) return
+    extractionData.value = result
+  } catch (error) {
+    if (extractionAbort.signal.aborted) return
+    extractionError.value = error.status === 404
+      ? '暂未找到该附件的识别文本，请核对原件。'
+      : '无法加载识别文本，请稍后重试。'
+  } finally {
+    if (!extractionAbort.signal.aborted) extractionLoading.value = false
+  }
+}
+
+function closeExtraction() {
+  extractionAbort?.abort()
+  extractionAbort = null
+  extractionTarget.value = null
+  extractionData.value = null
+  extractionError.value = ''
+  extractionLoading.value = false
 }
 
 watch(entries, (records, _, onCleanup) => {
@@ -225,6 +263,7 @@ onMounted(() => {
   refresh()
 })
 onUnmounted(() => {
+  extractionAbort?.abort()
   requests.abort()
   document.removeEventListener('paste', paste)
 })
@@ -278,7 +317,11 @@ onUnmounted(() => {
             <button type="button" :aria-label="'移除 ' + row.filename" :disabled="isUploading" @click="remove(row)">移除</button>
             <small v-if="row.error" role="alert" class="failure">{{ row.error }}</small>
           </template>
-          <button v-else type="button" :aria-label="'下载 ' + row.filename" :disabled="busy" @click="download(row)">下载</button>
+          <template v-else>
+            <button v-if="states.get(row.id) === 'SUCCEEDED'" type="button" :aria-label="'查看 ' + row.filename + ' 的识别文本'"
+              aria-haspopup="dialog" :disabled="busy" @click="openExtraction(row)">识别文本</button>
+            <button type="button" :aria-label="'下载 ' + row.filename" :disabled="busy" @click="download(row)">下载</button>
+          </template>
         </li>
       </ul>
       <div v-if="queue.length" class="attachments-heading">
@@ -290,6 +333,19 @@ onUnmounted(() => {
     <p v-else-if="busy" class="muted" role="status">正在加载附件…</p>
     <p v-else-if="unsupported" class="muted">本部署未启用附件。</p>
     <button v-if="entries === null && queue.length" type="button" @click="queue = []">移除待传附件</button>
+    <dialog ref="extractionDialog" class="extraction-dialog" aria-labelledby="evidence-ocr-heading" @close="closeExtraction">
+      <div class="extraction-header">
+        <h4 id="evidence-ocr-heading">OCR 识别文本</h4>
+        <button type="button" autofocus @click="extractionDialog.close()">关闭</button>
+      </div>
+      <div v-if="extractionData" class="extraction-body reading">
+        <strong>{{ extractionData.filename }}</strong>
+        <small>证据版本 {{ extractionData.version }} · {{ extractionDate.format(new Date(extractionData.extractedAt)) }} 提取</small>
+        <p class="extraction-text" tabindex="0">{{ extractionData.text }}</p>
+      </div>
+      <p v-else-if="extractionError" class="extraction-notice" role="alert">{{ extractionError }}</p>
+      <p v-else-if="extractionLoading" class="extraction-notice" role="status">正在加载识别文本…</p>
+    </dialog>
   </section>
 </template>
 
@@ -330,4 +386,13 @@ li > button:not(.thumb) { padding: 4px; border-color: transparent; color: var(--
 .failure { flex-basis: 100%; color: var(--danger); }
 .progress { position: absolute; inset: auto 0 0; background: var(--wash); }
 .progress div { height: 4px; background: var(--accent); transition: width var(--speed) linear; }
+.extraction-dialog { width: min(640px, calc(100vw - 32px)); max-height: 85dvh; overflow: auto; }
+.extraction-header { position: sticky; top: 0; background: var(--sheet); display: flex; align-items: center;
+  justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid var(--rule); }
+.extraction-body { padding: 20px; overflow-wrap: anywhere; }
+.extraction-body strong { display: block; font: var(--type-component); }
+.extraction-body small { display: block; color: var(--text-tertiary); font: var(--type-caption); margin-top: 2px; }
+.extraction-text { margin: 12px 0 0; padding: 12px; background: var(--paper); border-radius: var(--radius);
+  white-space: pre-wrap; max-height: 45dvh; overflow: auto; }
+.extraction-notice { margin: 0; padding: 20px; font: var(--type-list); }
 </style>

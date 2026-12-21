@@ -85,6 +85,14 @@ public final class MySqlEvidenceVersionStore implements EvidenceVersionStore {
     }
 
     @Override
+    public Optional<Version> findLatest(String tenantId, UUID caseId, UUID evidenceId) {
+        return database.queryOne(SELECT_VERSION
+                + "AND e.evidence_id = :evidenceId ORDER BY e.version DESC LIMIT 1",
+            caseKey(tenantId, caseId).uuidBytes("evidenceId", evidenceId),
+            MySqlEvidenceVersionStore::mapVersion);
+    }
+
+    @Override
     public List<Reference> listAt(String tenantId, UUID caseId, long evidenceSetVersion) {
         return database.queryList("""
             SELECT e.evidence_id, e.version, e.evidence_version_id, e.evidence_set_version, a.filename

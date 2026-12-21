@@ -133,6 +133,11 @@ def test_parcel_status_is_grounded_in_the_selected_sentence(kind, text, expected
 def test_abstention_and_budget_exhaustion_do_not_publish_partial_claims():
     script = Script(("manual_review", {}))
     assert investigate(script).report.gaps[0].id == "manual-review"
+    explained = Script(("manual_review", {"reason": "  图片反光严重，\n序列号部分遮挡。  "}))
+    gap = investigate(explained).report.gaps[0]
+    assert gap.id == "manual-review"
+    assert "图片反光严重， 序列号部分遮挡。" in gap.description
+    assert "请客服核对原件与识别文本后继续判断。" in gap.description
     limited = investigate(script, budget=ContextBudget(11, 10))
     assert not limited.report.claims and limited.report.gaps[0].id == "context-limit"
     assert len(script.inputs) == 1

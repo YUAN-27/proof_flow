@@ -18,6 +18,8 @@ public interface EvidenceVersionStore {
 
     Optional<Version> find(String tenantId, UUID caseId, UUID evidenceId, long version);
 
+    Optional<Version> findLatest(String tenantId, UUID caseId, UUID evidenceId);
+
     /** Selects one revision per attachment at the requested evidence-set snapshot. */
     List<Reference> listAt(String tenantId, UUID caseId, long evidenceSetVersion);
 }
