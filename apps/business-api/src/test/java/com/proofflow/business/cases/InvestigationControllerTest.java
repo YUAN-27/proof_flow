@@ -1,6 +1,7 @@
 package com.proofflow.business.cases;
 
 import com.proofflow.business.db.DatabaseAccessException;
+import com.proofflow.business.evidence.EvidenceVersionStore;
 import com.proofflow.business.identity.ActorContext;
 import com.proofflow.business.investigation.InvestigationController;
 import com.proofflow.business.investigation.InvestigationStore;
@@ -22,6 +23,7 @@ import java.util.UUID;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -53,6 +55,36 @@ class InvestigationControllerTest {
     @MockitoBean CaseService cases;
     @MockitoBean InvestigationStore runs;
     @MockitoBean ReviewStore reviews;
+    @MockitoBean EvidenceVersionStore evidence;
+
+    @Test
+    void onlyReturnsTheVersionCitedByTheRequestedReport() throws Exception {
+        var ref = new InvestigationStore.Citation(KEY, 2);
+        var claim = new InvestigationStore.Claim("订单记录", List.of(ref));
+        var path = RUNS + "/" + RUN + "/report/citations/" + KEY + "/versions/";
+        when(runs.find(ACTOR.tenantId(), CASE, RUN)).thenReturn(Optional.of(
+            new InvestigationStore.Run(RUN, CASE, 3, InvestigationStore.Status.SUCCEEDED, NOW, null, null)));
+        when(runs.report(ACTOR.tenantId(), CASE, RUN)).thenReturn(Optional.of(
+            new InvestigationStore.Report(RUN, 4, List.of(claim), List.of(), List.of())));
+        mvc.perform(get(path + "2?reportVersion=4")).andExpect(status().isUnauthorized());
+        mvc.perform(get(path + "2").header(HttpHeaders.AUTHORIZATION, AUTH))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        mvc.perform(get(path + "2?reportVersion=3").header(HttpHeaders.AUTHORIZATION, AUTH))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+        mvc.perform(get(path + "1?reportVersion=4").header(HttpHeaders.AUTHORIZATION, AUTH))
+            .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CITATION_NOT_FOUND"));
+        mvc.perform(get(path.replace(CASE.toString(), UUID.randomUUID().toString()) + "2?reportVersion=4")
+            .header(HttpHeaders.AUTHORIZATION, AUTH)).andExpect(status().isNotFound());
+        verifyNoInteractions(evidence);
+
+        var source = new EvidenceVersionStore.Reference(KEY, 2, UUID.randomUUID(), 3, "order.pdf");
+        when(evidence.find(ACTOR.tenantId(), CASE, KEY, 2)).thenReturn(Optional.of(
+            new EvidenceVersionStore.Version(source, "订单序列号 ZX123", NOW)));
+        mvc.perform(get(path + "2?reportVersion=4").header(HttpHeaders.AUTHORIZATION, AUTH))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$.filename").value("order.pdf")).andExpect(jsonPath("$.version").value(2))
+            .andExpect(jsonPath("$.text").value("订单序列号 ZX123")).andExpect(jsonPath("$.revisionId").doesNotExist());
+    }
 
     @Test
     void createsListsAndReadsARunWithTheCaseCredential() throws Exception {

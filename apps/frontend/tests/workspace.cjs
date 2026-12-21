@@ -43,6 +43,8 @@ async function test(browser) {
   let extractionReads = 0
   let submission
   let reviewVersion = 1
+  let citationReads = 0
+  let staleCitation = false
   let creationKey
   let polls = 0
   const manualId = items[1].id
@@ -59,6 +61,14 @@ async function test(browser) {
     if (url.pathname.endsWith('.woff2')) await fontsReady
     const name = url.pathname.split('/').pop()
     const json = data => route.fulfill({ json: data })
+    if (url.pathname.endsWith('/report/citations/' + id + '/versions/2')) {
+      assert.equal(url.pathname, '/api/v1/cases/' + items[0].id + '/investigation-runs/' + id + '/report/citations/' + id + '/versions/2')
+      assert.equal(url.searchParams.get('reportVersion'), '1')
+      if (staleCitation) return route.fulfill({ status: 409, json: { code: 'VERSION_CONFLICT' } })
+      return json({ caseId: items[0].id, runId: id, reportVersion: 1, evidenceId: id,
+        version: ++citationReads === 1 ? 3 : 2, filename: '退件验收单.pdf', extractedAt: createdAt,
+        text: '入库验收记录\n设备序列号 ZX805，外包装破损。\n' + '验收备注：请对照出库清单核实。\n'.repeat(14) })
+    }
     if (url.pathname === '/' || url.pathname.startsWith('/assets/')) return route.fulfill({ path: 'dist' + (url.pathname === '/' ? '/index.html' : url.pathname) })
     if (name === 'me') return json({ actorId: '林晓' })
     if (name === 'csrf') return json({ headerName: 'X-Test', token: 'fixture' })
@@ -244,6 +254,18 @@ async function test(browser) {
   await shot('desktop-long')
   await button('切换深色主题').click()
   await shot('analysis')
+  const citationButton = button('查看识别文本').first()
+  const citationDialog = p.getByRole('dialog', { name: '引文核对' })
+  assert.equal(citationReads, 0)
+  await citationButton.click()
+  await citationDialog.getByText(/识别文本与报告引文不匹配/).waitFor()
+  assert.equal(await citationDialog.getByText(/ZX805/).count(), 0)
+  await citationDialog.getByRole('button', { name: '重试' }).click()
+  await citationDialog.getByText(/ZX805/).waitFor()
+  await shot('citation-dark')
+  await p.keyboard.press('Escape')
+  await citationDialog.waitFor({ state: 'hidden' })
+  assert(await citationButton.evaluate(el => el === document.activeElement))
   await title.evaluate((el, value) => { el.textContent = value }, originalTitle)
   await desc.evaluate((el, value) => { el.textContent = value }, originalDesc)
   await p.keyboard.press('Control+k')
@@ -267,6 +289,20 @@ async function test(browser) {
   await p.getByLabel('复核意见（选填）').fill('已核对原件')
   await p.getByRole('radio', { name: '通过' }).check()
   await shot('mobile-review')
+  await citationButton.click()
+  await citationDialog.getByText(/ZX805/).waitFor()
+  assert(await citationDialog.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await shot('citation-mobile')
+  await citationDialog.getByRole('button', { name: '关闭' }).click()
+  await citationDialog.waitFor({ state: 'hidden' })
+  assert.equal(await p.getByLabel('复核意见（选填）').inputValue(), '已核对原件')
+  staleCitation = true
+  await citationButton.click()
+  const reloadReport = p.waitForResponse(response => response.url().endsWith('/report'))
+  await button('重新加载报告').click()
+  await reloadReport
+  await citationDialog.waitFor({ state: 'hidden' })
+  staleCitation = false
   await button('证据').click()
   await button('AI 分析').click()
   await button('提交复核').click()

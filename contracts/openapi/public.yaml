@@ -783,6 +783,47 @@ paths:
           $ref: '#/components/responses/InvestigationReportNotReady'
         '503':
           $ref: '#/components/responses/InvestigationUnavailable'
+  /api/v1/cases/{caseId}/investigation-runs/{runId}/report/citations/{evidenceId}/versions/{version}:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+      - $ref: '#/components/parameters/InvestigationRunId'
+      - {name: evidenceId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: version, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      - {name: reportVersion, in: query, required: true, schema: {type: integer, format: int64, minimum: 1}}
+    get:
+      operationId: getInvestigationCitationText
+      summary: Read the full extraction for an exact citation in the current report
+      security:
+        - staffSession: []
+        - caseBearer: []
+      responses:
+        '200':
+          description: Cited extraction. Never substitutes a newer attachment revision.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CitationText'
+        '400':
+          $ref: '#/components/responses/InvestigationBadRequest'
+        '401':
+          $ref: '#/components/responses/InvestigationUnauthorized'
+        '404':
+          description: Run, citation or evidence version not found in this tenant and case
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/InvestigationProblem'
+        '409':
+          description: Report not ready or reportVersion is out of date
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/InvestigationProblem'
+        '503':
+          $ref: '#/components/responses/InvestigationUnavailable'
   /api/v1/cases/{caseId}/investigation-runs/{runId}/review:
     parameters:
       - $ref: '#/components/parameters/CaseId'
@@ -1064,6 +1105,19 @@ components:
           items:
             $ref: '#/components/schemas/InvestigationRun'
         hasMore: {type: boolean}
+    CitationText:
+      type: object
+      additionalProperties: false
+      required: [caseId, runId, reportVersion, evidenceId, version, filename, extractedAt, text]
+      properties:
+        caseId: {type: string, format: uuid}
+        runId: {type: string, format: uuid}
+        reportVersion: {type: integer, format: int64, minimum: 1}
+        evidenceId: {type: string, format: uuid}
+        version: {type: integer, format: int64, minimum: 1}
+        filename: {type: string, minLength: 1}
+        extractedAt: {type: string, format: date-time}
+        text: {type: string, minLength: 1}
     EvidenceCitation:
       type: object
       additionalProperties: false
@@ -1224,6 +1278,7 @@ components:
             - INVALID_REQUEST
             - CASE_NOT_FOUND
             - RUN_NOT_FOUND
+            - CITATION_NOT_FOUND
             - REPORT_NOT_READY
             - EXTRACTION_PENDING
             - VERSION_CONFLICT

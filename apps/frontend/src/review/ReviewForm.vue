@@ -8,6 +8,7 @@ import {
 } from './reviewRules.js'
 
 import { RegistryPanel, validDecision } from '../ui/registry.js'
+import CitationDialog from './CitationDialog.vue'
 
 const props = defineProps({
   caseId: { type: String, required: true },
@@ -19,6 +20,7 @@ const props = defineProps({
 const emit = defineEmits(['inspect', 'draft'])
 const report = ref(null)
 const review = ref(null)
+const selection = ref(null)
 const decision = ref('')
 const note = ref('')
 watch([decision, note], ([choice, text]) => {
@@ -85,6 +87,12 @@ async function refresh() {
   }
 }
 
+function closeCitation(stale, reload) {
+  selection.value = null
+  if (stale) error.value = '报告版本已变化，请重新加载后再复核。'
+  if (reload) refresh()
+}
+
 async function submit() {
   if (!canSubmit.value) return
   const submission = buildSubmission(report.value, review.value, decision.value, note.value)
@@ -116,7 +124,9 @@ async function submit() {
 <template>
   <div :aria-busy="busy">
     <RegistryPanel kind="report" :data="{ report, review }" :loading="loading" :error="error"
-      @inspect="emit('inspect', $event)" />
+      @inspect="emit('inspect', $event)" @cite="selection = $event" />
+    <CitationDialog v-if="selection && report && !error" :selection="selection" :report="report"
+      :credential="credential" :case-id="caseId" @close="closeCitation" />
     <button v-if="error" type="button" :disabled="busy" @click="refresh">重新加载</button>
     <slot v-if="!credential.demo && !busy && !error && review?.status === 'CHANGES_REQUESTED'"
       name="supplement" :note="review.note" />
