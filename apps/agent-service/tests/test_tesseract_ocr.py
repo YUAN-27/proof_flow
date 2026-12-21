@@ -22,7 +22,7 @@ def test_tesseract_extracts_png_and_cleans_chinese_spacing(monkeypatch: pytest.M
 
     assert result.text == "购买记录机身码为 ZX802"
     cmd, kwargs = calls[0]
-    assert cmd == ["/usr/bin/tesseract", "stdin", "stdout", "-l", "chi_sim+eng", "--psm", "3", "quiet"]
+    assert cmd == ["/usr/bin/tesseract", "stdin", "stdout", "-l", "chi_sim+eng", "--psm", "6", "quiet"]
     assert kwargs["input"] == b"\x89PNG"
     assert kwargs["shell"] is False
 

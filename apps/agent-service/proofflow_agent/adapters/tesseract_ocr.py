@@ -39,8 +39,9 @@ class TesseractOcr:
 
     def _run_tesseract_stdin(self, image_bytes: bytes) -> str:
         try:
+            # PSM 6 keeps horizontal label-value lines together on Chinese cards and receipts.
             process = subprocess.run(
-                [self._tesseract, "stdin", "stdout", "-l", self._langs, "--psm", "3", "quiet"],
+                [self._tesseract, "stdin", "stdout", "-l", self._langs, "--psm", "6", "quiet"],
                 input=image_bytes, capture_output=True, timeout=self._timeout, shell=False,
             )
         except (OSError, subprocess.TimeoutExpired):
