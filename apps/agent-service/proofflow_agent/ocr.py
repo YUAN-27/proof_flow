@@ -9,8 +9,11 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from proofflow_agent.adapters.composite_ocr import CompositeOcr
 from proofflow_agent.adapters.ocr import OcrAdapter, OcrResult
+from proofflow_agent.adapters.rapid_ocr import RapidOcr
 from proofflow_agent.adapters.tesseract_ocr import TesseractOcr
+from proofflow_agent.adapters.vision_ocr import VisionOcr
 from proofflow_agent.adapters.windows_ocr import WindowsOcr
 from proofflow_agent.runtime.ocr_worker import (
     EvidenceVersion, OcrJobClaim, OcrJobClientUnavailableError, OcrWorker, OcrWorkerOutcome,
@@ -75,12 +78,24 @@ class OcrHttpClient:
 def default_adapter() -> OcrAdapter:
     engine = os.environ.get("PROOFFLOW_OCR_ENGINE", "").strip().lower()
     if engine == "windows":
-        return WindowsOcr()
-    if engine == "tesseract":
-        return TesseractOcr()
-    if engine:
+        primary: OcrAdapter = WindowsOcr()
+    elif engine == "tesseract":
+        primary = TesseractOcr()
+    elif engine == "rapidocr":
+        primary = RapidOcr()
+    elif engine == "vision":
+        primary = VisionOcr()
+    elif engine:
         raise ValueError(f"Unsupported PROOFFLOW_OCR_ENGINE: {engine}")
-    return WindowsOcr() if os.name == "nt" else TesseractOcr()
+    else:
+        primary = WindowsOcr() if os.name == "nt" else TesseractOcr()
+
+    fallback = os.environ.get("PROOFFLOW_OCR_FALLBACK", "").strip().lower()
+    if not fallback:
+        return primary
+    if fallback == "vision" and not isinstance(primary, VisionOcr):
+        return CompositeOcr(primary, VisionOcr())
+    raise ValueError(f"Unsupported PROOFFLOW_OCR_FALLBACK: {fallback}")
 
 
 def main() -> None:
