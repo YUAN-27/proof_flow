@@ -1,8 +1,9 @@
 export const maxFileBytes = 10 * 1024 * 1024
+export const maxDescriptionLength = 500
 export const imageTypes = ['image/png', 'image/jpeg', 'image/webp']
 
 export const uploadErrorMessages = {
-  400: '文件为空或文件名无效。',
+  400: '文件为空、文件名无效或描述超过 500 字。',
   401: '凭据已失效，请重新登录或检查联调凭据。',
   403: '上传请求被拒绝，请刷新页面后再试。',
   404: '工单或附件不存在，或当前服务尚未启用附件 API。',

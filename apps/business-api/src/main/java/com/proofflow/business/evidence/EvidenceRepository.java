@@ -14,7 +14,16 @@ interface EvidenceRepository {
     Optional<Attachment> find(String tenantId, UUID caseId, UUID evidenceId);
 
     record Metadata(UUID id, UUID caseId, String filename, String contentType, long sizeBytes,
-                    Instant uploadedAt, String uploadedBy) {}
+                    Instant uploadedAt, String uploadedBy, String description) {
+        public Metadata {
+            description = description == null ? "" : description;
+        }
+
+        public Metadata(UUID id, UUID caseId, String filename, String contentType, long sizeBytes,
+                        Instant uploadedAt, String uploadedBy) {
+            this(id, caseId, filename, contentType, sizeBytes, uploadedAt, uploadedBy, "");
+        }
+    }
 
     record Attachment(Metadata metadata, byte[] content) {}
 }

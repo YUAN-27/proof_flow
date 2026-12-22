@@ -569,6 +569,10 @@ paths:
                 file:
                   type: string
                   format: binary
+                description:
+                  type: string
+                  maxLength: 500
+                  description: Optional operator description explaining what the attachment shows.
       responses:
         '201':
           description: Evidence stored with its download path in the Location header
@@ -1355,6 +1359,10 @@ components:
           format: date-time
         uploadedBy:
           type: string
+        description:
+          type: string
+          maxLength: 500
+          description: Optional operator description supplied on upload (empty string when omitted).
     CaseStatus:
       type: string
       enum: [OPEN, IN_REVIEW, CLOSED]

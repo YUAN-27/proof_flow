@@ -69,7 +69,7 @@ class MySqlEvidenceMetadataRepositoryTest {
         assertThat(evidence.find("tenant-a", otherCase, FIRST)).isEmpty();
         assertThat(evidence.find("tenant-a", caseId, FIRST)).contains(new Entry(first.id(), first.caseId(),
             first.filename(), first.contentType(), first.sizeBytes(), NOW.truncatedTo(ChronoUnit.MICROS),
-            first.uploadedBy(), first.objectKey()));
+            first.uploadedBy(), first.description(), first.objectKey()));
     }
 
     @Test
@@ -94,7 +94,7 @@ class MySqlEvidenceMetadataRepositoryTest {
     }
 
     private static Entry attachment(UUID id, UUID caseId, String objectKey) {
-        return new Entry(id, caseId, "凭证.pdf", "application/pdf", 12, NOW, "操作者", objectKey);
+        return new Entry(id, caseId, "凭证.pdf", "application/pdf", 12, NOW, "操作者", "鼠标底部铭牌实拍", objectKey);
     }
 
     private static String newObjectKey() {
